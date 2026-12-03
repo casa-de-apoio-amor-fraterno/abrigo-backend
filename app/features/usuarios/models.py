@@ -21,6 +21,10 @@ class Usuario(Base):
     perfil: Mapped[str] = mapped_column(String(20))
     ativo: Mapped[bool] = mapped_column(default=True)
 
+    # Obriga a trocar a senha no próximo login (usuário migrado do legado ou
+    # com senha redefinida por um administrador). Ver app/features/auth.
+    trocar_senha: Mapped[bool] = mapped_column(default=False, server_default="false")
+
     # Legado — texto plano, mantido só até todo usuário logar ao menos uma vez.
     senha: Mapped[str | None] = mapped_column(String(60), nullable=True)
 

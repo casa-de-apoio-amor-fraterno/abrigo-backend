@@ -23,6 +23,7 @@ from app.features.pessoas.router import router as pessoas_router
 from app.features.quartos.router import router as quartos_router
 from app.features.relatorios.router import router as relatorios_router
 from app.features.solicitacoes_cadastro.router import router as solicitacoes_cadastro_router
+from app.features.usuarios.router import router as usuarios_router
 from app.features.voluntarios.router import router as voluntarios_router
 
 logger = logging.getLogger("app")
@@ -52,6 +53,7 @@ app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(
     contrato_demo_router, prefix="/api/contrato-demo", tags=["contrato-demo (protótipo)"]
 )
+app.include_router(usuarios_router, prefix="/api/usuarios", tags=["usuarios"])
 app.include_router(pessoas_router, prefix="/api/pessoas", tags=["pessoas"])
 app.include_router(estados_router, prefix="/api/estados", tags=["estados"])
 app.include_router(municipios_router, prefix="/api/municipios", tags=["municipios"])

@@ -8,8 +8,10 @@ from app.features.usuarios.models import Usuario
 
 _esquema_bearer = HTTPBearer(auto_error=False)
 
+MENSAGEM_TROCA_OBRIGATORIA = "Troca de senha obrigatória"
 
-def usuario_atual(
+
+def usuario_autenticado(
     credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
     db: Session = Depends(get_db),
 ) -> Usuario:
@@ -24,6 +26,15 @@ def usuario_atual(
     if usuario is None or not usuario.ativo:
         raise HTTPException(status_code=401, detail="Usuário inválido")
 
+    return usuario
+
+
+def usuario_atual(usuario: Usuario = Depends(usuario_autenticado)) -> Usuario:
+    """Usuário logado e liberado para usar o sistema: quem ainda precisa trocar
+    a senha (migrado do legado ou redefinida por um administrador) só alcança
+    `usuario_autenticado` — os endpoints de troca de senha e de sessão."""
+    if usuario.trocar_senha:
+        raise HTTPException(status_code=403, detail=MENSAGEM_TROCA_OBRIGATORIA)
     return usuario
 
 
