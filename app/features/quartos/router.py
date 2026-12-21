@@ -9,14 +9,21 @@ from app.features.quartos.schemas import (
     QuartoOcupacaoResponse,
     QuartoResponse,
     QuartoUpdate,
+    SituacaoQuarto,
 )
 
 router = APIRouter(dependencies=[Depends(usuario_atual)])
 
 
 @router.get("", response_model=list[QuartoResponse])
-def listar(apenas_ativos: bool = True, db: Session = Depends(get_db)) -> list[QuartoResponse]:
-    return [QuartoResponse.model_validate(q) for q in service.listar(db, apenas_ativos=apenas_ativos)]
+def listar(
+    apenas_ativos: bool = True,
+    situacao: SituacaoQuarto | None = None,
+    busca: str | None = None,
+    db: Session = Depends(get_db),
+) -> list[QuartoResponse]:
+    quartos = service.listar(db, apenas_ativos=apenas_ativos, situacao=situacao, busca=busca)
+    return [QuartoResponse.model_validate(q) for q in quartos]
 
 
 # Precisa vir antes de `/{quarto_id}` — senão "ocupacao" seria interpretado

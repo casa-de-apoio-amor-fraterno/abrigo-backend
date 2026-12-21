@@ -1,16 +1,48 @@
-from sqlalchemy import select
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.orm import Session
 
-from app.features.estadias.models import Estadia, EstadiaAcompanhante, SituacaoEstadia, TipoPessoaEstadia
+from app.features.estadias.models import (
+    Estadia,
+    EstadiaAcompanhante,
+    SituacaoEstadia,
+    TipoPessoaEstadia,
+)
 from app.features.pessoas.models import Pessoa
 from app.features.quartos.models import Quarto
-from app.features.quartos.schemas import QuartoCreate, QuartoUpdate
+from app.features.quartos.schemas import QuartoCreate, QuartoUpdate, SituacaoQuarto
 
 
-def listar(db: Session, apenas_ativos: bool = True) -> list[Quarto]:
-    consulta = select(Quarto).order_by(Quarto.numero)
-    if apenas_ativos:
-        consulta = consulta.where(Quarto.ativo.is_(True))
+def _ids_por_ocupacao(db: Session, com_vaga: bool) -> list[int]:
+    # Espaço sem leito (ex.: "Sala de Convivência") não tem vaga nem lota.
+    return [
+        q["id"]
+        for q in listar_ocupacao(db)
+        if q["leito"] > 0 and (len(q["ocupantes"]) < q["leito"]) == com_vaga
+    ]
+
+
+def listar(
+    db: Session,
+    apenas_ativos: bool = True,
+    situacao: SituacaoQuarto | None = None,
+    busca: str | None = None,
+) -> list[Quarto]:
+    """`situacao` é o filtro da consulta e, quando informada, vale no lugar de
+    `apenas_ativos`, que os campos de seleção das outras telas usam."""
+    situacao = situacao or ("ativos" if apenas_ativos else "todos")
+    consulta = select(Quarto).order_by(Quarto.numero, Quarto.id)
+    if situacao in ("com_vaga", "lotados"):
+        consulta = consulta.where(Quarto.id.in_(_ids_por_ocupacao(db, situacao == "com_vaga")))
+    elif situacao != "todos":
+        consulta = consulta.where(Quarto.ativo.is_(situacao == "ativos"))
+    if busca:
+        consulta = consulta.where(
+            or_(
+                Quarto.numero.icontains(busca, autoescape=True),
+                Quarto.descricao.icontains(busca, autoescape=True),
+                cast(Quarto.leito, String).contains(busca, autoescape=True),
+            )
+        )
     return list(db.scalars(consulta).all())
 
 

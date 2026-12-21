@@ -158,3 +158,25 @@ def test_atualizar_e_remover_contato(client, usuario_assistente):
 
     resposta = client.get(f"/api/voluntarios/{voluntario_id}/contatos", headers=headers)
     assert resposta.json() == []
+
+
+def test_listar_por_situacao_e_setor(client, db_session, usuario_assistente):
+    db_session.add_all(
+        [
+            Voluntario(nome="Ana", setor="Cozinha"),
+            Voluntario(nome="Bia", setor="Roupas"),
+            Voluntario(nome="Caio", setor="Cozinha", ativo=False),
+        ]
+    )
+    db_session.commit()
+
+    def nomes(**filtros):
+        corpo = client.get(
+            "/api/voluntarios", params=filtros, headers=cabecalho(usuario_assistente)
+        ).json()
+        assert corpo["total"] == len(corpo["items"])
+        return [(v["nome"], v["ativo"]) for v in corpo["items"]]
+
+    assert nomes(busca="cozinha") == [("Ana", True)]
+    assert nomes(situacao="inativos") == [("Caio", False)]
+    assert nomes(situacao="todos", busca="cozinha") == [("Ana", True), ("Caio", False)]

@@ -1,5 +1,7 @@
 from datetime import date, datetime
 
+import pytest
+
 from app.features.estadias.models import (
     Estadia,
     EstadiaAcompanhante,
@@ -713,3 +715,63 @@ def test_encerrar_acompanhante_nao_finaliza_estadia_do_paciente(client, db_sessi
 
     outra = client.post(f"/api/estadias/{estadia.id + 99}/acompanhantes/{vinculo.id}/encerrar", json={}, headers=headers)
     assert outra.status_code == 404
+
+
+@pytest.fixture()
+def buscar_por_periodo(client, db_session):
+    """Estadias nos limites de dezembro; devolve os dias de entrada achados."""
+    deps = _criar_dependencias(db_session)
+    for entrada, saida in [
+        (datetime(2026, 11, 30, 23, 59, 59), datetime(2026, 12, 1)),
+        (datetime(2026, 12, 1), datetime(2026, 12, 31, 23, 59, 59)),
+        (datetime(2026, 12, 31, 23, 59, 59), None),
+        (datetime(2027, 1, 1), datetime(2027, 1, 1, 8)),
+    ]:
+        db_session.add(
+            Estadia(
+                id_pessoa=deps["pessoa"].id,
+                id_quarto=deps["quarto"].id,
+                id_usuario=deps["usuario"].id,
+                data_entrada=entrada,
+                data_saida=saida,
+                situacao=SituacaoEstadia.FINALIZADA
+                if saida
+                else SituacaoEstadia.EM_ACOMPANHAMENTO,
+            )
+        )
+    db_session.commit()
+
+    def buscar(**filtros) -> list[str]:
+        corpo = client.get(
+            "/api/estadias", params=filtros, headers=cabecalho(deps["usuario"])
+        ).json()
+        assert corpo["total"] == len(corpo["items"])
+        return [e["data_entrada"][:10] for e in corpo["items"]]
+
+    return buscar
+
+
+def test_listar_por_periodo_de_entrada_inclui_os_dois_limites(buscar_por_periodo):
+    mes = {"data_entrada_inicio": "2026-12-01", "data_entrada_fim": "2026-12-31"}
+
+    assert buscar_por_periodo(**mes) == ["2026-12-31", "2026-12-01"]
+    assert buscar_por_periodo(**mes, situacao="Finalizada") == ["2026-12-01"]
+    assert buscar_por_periodo(data_entrada_inicio="2026-12-31") == ["2027-01-01", "2026-12-31"]
+    assert buscar_por_periodo(data_entrada_fim="2026-11-30") == ["2026-11-30"]
+
+
+def test_listar_por_periodo_de_saida_ignora_quem_nao_saiu(buscar_por_periodo):
+    mes = {"data_saida_inicio": "2026-12-01", "data_saida_fim": "2026-12-31"}
+
+    assert buscar_por_periodo(**mes) == ["2026-12-01", "2026-11-30"]
+    assert buscar_por_periodo(**mes, data_entrada_inicio="2026-12-01") == ["2026-12-01"]
+
+
+def test_listar_com_data_invalida(client, usuario_assistente):
+    resposta = client.get(
+        "/api/estadias",
+        params={"data_entrada_inicio": "ontem"},
+        headers=cabecalho(usuario_assistente),
+    )
+
+    assert resposta.status_code == 422

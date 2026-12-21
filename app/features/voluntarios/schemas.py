@@ -1,6 +1,9 @@
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
+
+SituacaoVoluntario = Literal["ativos", "inativos", "todos"]
 
 
 class VoluntarioBase(BaseModel):
@@ -55,6 +58,7 @@ class VoluntarioResumoResponse(BaseModel):
     nome: str
     telefone_principal: str | None
     setor: str | None
+    ativo: bool
 
 
 class VoluntarioResponse(VoluntarioBase):

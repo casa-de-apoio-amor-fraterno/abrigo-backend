@@ -109,3 +109,26 @@ def test_inativar_hospital_inexistente(client, usuario_assistente):
     resposta = client.delete("/api/hospitais/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
+
+
+def test_listar_por_situacao_e_busca(client, db_session, usuario_assistente):
+    db_session.add_all(
+        [
+            Hospital(nome="Regional", ativo=True),
+            Hospital(nome="Regional antigo", ativo=False),
+            Hospital(nome="Doação 100%", ativo=True),
+        ]
+    )
+    db_session.commit()
+
+    def nomes(**filtros):
+        resposta = client.get(
+            "/api/hospitais", params=filtros, headers=cabecalho(usuario_assistente)
+        )
+        return [h["nome"] for h in resposta.json()]
+
+    assert nomes(situacao="ativos") == ["Doação 100%", "Regional"]
+    assert nomes(situacao="inativos") == ["Regional antigo"]
+    assert nomes(situacao="todos", busca="REGIONAL") == ["Regional", "Regional antigo"]
+    assert nomes(busca="regional") == ["Regional"]
+    assert nomes(busca="%") == ["Doação 100%"]
