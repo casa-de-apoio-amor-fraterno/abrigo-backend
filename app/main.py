@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.core.config import settings
+from app.features.atividades.router import router as atividades_router
 from app.features.auth.router import router as auth_router
 from app.features.avaliacao_social.router import router as avaliacao_social_router
 from app.features.composicao_familiar.router import router as composicao_familiar_router
@@ -52,6 +53,7 @@ app.include_router(auth_router, prefix="/api/auth", tags=["auth"])
 app.include_router(
     contrato_demo_router, prefix="/api/contrato-demo", tags=["contrato-demo (protótipo)"]
 )
+app.include_router(atividades_router, prefix="/api/atividades", tags=["atividades"])
 app.include_router(pessoas_router, prefix="/api/pessoas", tags=["pessoas"])
 app.include_router(estados_router, prefix="/api/estados", tags=["estados"])
 app.include_router(municipios_router, prefix="/api/municipios", tags=["municipios"])
