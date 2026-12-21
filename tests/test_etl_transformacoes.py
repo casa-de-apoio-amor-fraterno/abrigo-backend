@@ -151,6 +151,7 @@ def test_transformar_usuario_mantem_senha_texto_plano():
 
     assert resultado["senha"] == "123456"
     assert resultado["senha_hash"] is None
+    assert resultado["trocar_senha"] is True
 
 
 def test_transformar_material_disponivel_emprestimo_nunca_none():

@@ -5,8 +5,8 @@ com o nome e o id do CAAF, para os registros novos terem autor sem mexer nos
 antigos. Por isso `login` e `perfil` deixam de ser obrigatórios e `nome`
 aceita os 100 caracteres do CAAF. Nenhuma coluna ou linha é apagada.
 
-Revision ID: 0033
-Revises: 0032
+Revision ID: 0034
+Revises: 0033
 Create Date: 2026-12-21
 
 """
@@ -16,8 +16,8 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision = "0033"
-down_revision = "0032"
+revision = "0034"
+down_revision = "0033"
 branch_labels = None
 depends_on = None
 

@@ -14,8 +14,8 @@ class Usuario(Base):
       registros apontam para elas. Aparecem como "Usuário antigo";
     - do CAAF (`caaf_id` preenchido): criadas no primeiro acesso, só com o nome.
 
-    `login`, `perfil`, `ativo`, `senha` e `senha_hash` são das linhas antigas e
-    não dão acesso a nada. Ver `usuario.legacy.md`.
+    `login`, `perfil`, `ativo`, `senha`, `senha_hash` e `trocar_senha` são das
+    linhas antigas e não dão acesso a nada. Ver `usuario.legacy.md`.
     """
 
     __tablename__ = "usuario"
@@ -29,6 +29,7 @@ class Usuario(Base):
     ativo: Mapped[bool] = mapped_column(default=True)
     senha: Mapped[str | None] = mapped_column(String(60), nullable=True)
     senha_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    trocar_senha: Mapped[bool] = mapped_column(default=False, server_default="false")
 
     @property
     def nome_exibido(self) -> str:

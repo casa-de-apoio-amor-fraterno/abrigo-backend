@@ -21,6 +21,8 @@ Origem (Delphi — abrigo-legacy):
 
 O login próprio foi retirado em 21/12/2026: login, senha e perfil são do CAAF.
 
+- O painel de usuários e a troca de senha obrigatória, de 03/12/2026, saíram
+  junto. A coluna `trocar_senha` (migração 0033) ficou, sem uso.
 - Todos os usuários são recriados no CAAF. Nenhum login, senha ou perfil
   antigo é migrado.
 - As linhas antigas ficam, sem dar acesso, porque estadias, empréstimos,
@@ -36,6 +38,7 @@ O login próprio foi retirado em 21/12/2026: login, senha e perfil são do CAAF.
 Limpeza, em etapa à parte: com o login novo em uso, backup feito e confirmação
 do responsável, apagar nome, login, senha, `senha_hash` e perfil das linhas com
 `caaf_id` vazio. As linhas ficam, porque os registros apontam para elas.
+Depois, remover as colunas sem uso, inclusive `trocar_senha`.
 
 As senhas antigas em texto plano não servem mais para entrar, mas continuam
 sendo dado sensível: depois do ETL, rode

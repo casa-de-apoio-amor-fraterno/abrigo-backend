@@ -227,6 +227,8 @@ def transformar_usuario(linha: dict) -> dict:
         "ativo": sim_nao_para_bool(linha["ativo"]),
         "senha": texto_ou_none(linha["senha"]),
         "senha_hash": None,
+        # senha do legado: texto plano e muitas vezes igual ao login
+        "trocar_senha": True,
     }
 
 
