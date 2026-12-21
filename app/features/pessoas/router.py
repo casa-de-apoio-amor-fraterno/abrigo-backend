@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -20,9 +22,26 @@ router = APIRouter()
 
 @router.get("", dependencies=[Depends(usuario_atual)])
 def listar(
-    busca: str | None = None, skip: int = 0, take: int = 50, db: Session = Depends(get_db)
+    busca: str | None = None,
+    cadastro_inicio: date | None = None,
+    cadastro_fim: date | None = None,
+    com_emprestimo_aberto: bool = False,
+    sem_contato: bool = False,
+    skip: int = 0,
+    take: int = 50,
+    db: Session = Depends(get_db),
 ) -> dict:
-    itens, total = service.listar(db, busca=busca, skip=skip, take=take)
+    itens, total = service.listar(
+        db,
+        busca=busca,
+        cadastro_inicio=cadastro_inicio,
+        cadastro_fim=cadastro_fim,
+        com_emprestimo_aberto=com_emprestimo_aberto,
+        sem_contato=sem_contato,
+        skip=skip,
+        take=take,
+    )
+    service.anexar_emprestimos_abertos(db, itens)
     return {"items": [PessoaResumoResponse.model_validate(p) for p in itens], "total": total}
 
 
@@ -34,7 +53,9 @@ def buscar(pessoa_id: int, db: Session = Depends(get_db)) -> PessoaResponse:
     return PessoaResponse.model_validate(pessoa)
 
 
-@router.post("", response_model=PessoaResponse, status_code=201, dependencies=[Depends(usuario_atual)])
+@router.post(
+    "", response_model=PessoaResponse, status_code=201, dependencies=[Depends(usuario_atual)]
+)
 def criar(
     dados: PessoaCreate,
     usuario: UsuarioLogado = Depends(usuario_atual),
@@ -51,14 +72,15 @@ def criar(
     return PessoaResponse.model_validate(service.criar(db, dados))
 
 
-@router.put(
-    "/{pessoa_id}", response_model=PessoaResponse, dependencies=[Depends(usuario_atual)]
-)
+@router.put("/{pessoa_id}", response_model=PessoaResponse, dependencies=[Depends(usuario_atual)])
 def atualizar(pessoa_id: int, dados: PessoaUpdate, db: Session = Depends(get_db)) -> PessoaResponse:
     pessoa = service.buscar(db, pessoa_id)
     if pessoa is None:
         raise HTTPException(status_code=404, detail="Pessoa não encontrada")
-    return PessoaResponse.model_validate(service.atualizar(db, pessoa, dados))
+    try:
+        return PessoaResponse.model_validate(service.atualizar(db, pessoa, dados))
+    except service.ContatoObrigatorio as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.delete("/{pessoa_id}", status_code=204, dependencies=[Depends(usuario_atual)])
@@ -148,4 +170,7 @@ def remover_contato(pessoa_id: int, contato_id: int, db: Session = Depends(get_d
     contato = service.buscar_contato(db, contato_id)
     if contato is None or contato.id_pessoa != pessoa_id:
         raise HTTPException(status_code=404, detail="Contato não encontrado")
-    service.remover_contato(db, contato)
+    try:
+        service.remover_contato(db, contato)
+    except service.ContatoObrigatorio as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc

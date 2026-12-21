@@ -5,6 +5,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 
+TAMANHO_NUMERO_CONTATO = 60
+
 
 class Pessoa(Base):
     """Mapeia a tabela `pessoa` (schema confirmado no dump de produção
@@ -26,11 +28,17 @@ class Pessoa(Base):
     rg: Mapped[str | None] = mapped_column(String(15), nullable=True)
     cpf: Mapped[str | None] = mapped_column(String(11), nullable=True)
     profissao: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    # Fora das telas e da API desde 2026-12-21 (ver pessoa.legacy.md). A coluna
+    # fica só para guardar o que já existe.
     cartao_sus: Mapped[str | None] = mapped_column(String(60), nullable=True)
     endereco: Mapped[str | None] = mapped_column(String(60), nullable=True)
     ponto_referencia: Mapped[str | None] = mapped_column(String(60), nullable=True)
-    id_hospital: Mapped[int | None] = mapped_column(ForeignKey("hospital.id_hospital"), nullable=True)
-    id_municipio: Mapped[int | None] = mapped_column(ForeignKey("municipio.id_municipio"), nullable=True)
+    id_hospital: Mapped[int | None] = mapped_column(
+        ForeignKey("hospital.id_hospital"), nullable=True
+    )
+    id_municipio: Mapped[int | None] = mapped_column(
+        ForeignKey("municipio.id_municipio"), nullable=True
+    )
     id_estado: Mapped[int | None] = mapped_column(ForeignKey("estado.id_estado"), nullable=True)
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
     acompanhamento_social: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -79,7 +87,7 @@ class PessoaContato(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     id_pessoa: Mapped[int] = mapped_column(ForeignKey("pessoa.id_pessoa"))
-    numero: Mapped[str] = mapped_column(String(60))
+    numero: Mapped[str] = mapped_column(String(TAMANHO_NUMERO_CONTATO))
     nome_contato: Mapped[str | None] = mapped_column(String(60), nullable=True)
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
     principal: Mapped[bool] = mapped_column(default=False)
