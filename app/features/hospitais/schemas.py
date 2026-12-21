@@ -1,4 +1,8 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict
+
+SituacaoHospital = Literal["ativos", "inativos", "todos"]
 
 
 class HospitalBase(BaseModel):
