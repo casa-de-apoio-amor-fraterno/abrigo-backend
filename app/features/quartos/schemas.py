@@ -1,6 +1,11 @@
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
+
+# "com_vaga" e "lotados" olham só quartos ativos, com a mesma conta de ocupantes
+# do painel da tela Início (ver `service.listar_ocupacao`).
+SituacaoQuarto = Literal["ativos", "com_vaga", "lotados", "inativos", "todos"]
 
 
 class QuartoBase(BaseModel):

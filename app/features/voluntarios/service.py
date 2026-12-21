@@ -3,6 +3,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.features.voluntarios.models import Voluntario, VoluntarioContato
 from app.features.voluntarios.schemas import (
+    SituacaoVoluntario,
     VoluntarioContatoCreate,
     VoluntarioContatoUpdate,
     VoluntarioCreate,
@@ -11,15 +12,29 @@ from app.features.voluntarios.schemas import (
 
 
 def listar(
-    db: Session, busca: str | None = None, skip: int = 0, take: int = 50
+    db: Session,
+    busca: str | None = None,
+    situacao: SituacaoVoluntario = "ativos",
+    skip: int = 0,
+    take: int = 50,
 ) -> tuple[list[Voluntario], int]:
-    consulta = select(Voluntario).where(Voluntario.ativo.is_(True)).options(selectinload(Voluntario.contatos))
+    consulta = select(Voluntario).options(selectinload(Voluntario.contatos))
+    if situacao != "todos":
+        consulta = consulta.where(Voluntario.ativo.is_(situacao == "ativos"))
     if busca:
         termo = f"%{busca}%"
-        consulta = consulta.where(or_(Voluntario.nome.ilike(termo), Voluntario.cpf.ilike(termo)))
+        consulta = consulta.where(
+            or_(
+                Voluntario.nome.ilike(termo),
+                Voluntario.cpf.ilike(termo),
+                Voluntario.setor.ilike(termo),
+            )
+        )
 
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
-    itens = db.scalars(consulta.order_by(Voluntario.nome).offset(skip).limit(take)).all()
+    itens = db.scalars(
+        consulta.order_by(Voluntario.nome, Voluntario.id).offset(skip).limit(take)
+    ).all()
     return list(itens), total
 
 

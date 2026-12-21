@@ -280,3 +280,41 @@ def test_listar_ocupacao_com_titular_tipo_acompanhante(client, db_session):
     quarto_40 = next(q for q in resposta.json() if q["numero"] == "40")
     assert len(quarto_40["ocupantes"]) == 1
     assert quarto_40["ocupantes"][0]["acompanhante"] is True
+
+
+def test_listar_por_situacao_e_busca(client, db_session, usuario_geral):
+    pessoa = Pessoa(nome="Ana Souza", data_nascimento=date(1985, 4, 10))
+    lotado = Quarto(numero="11", leito=1)
+    com_vaga = Quarto(numero="12", leito=2, descricao="Cadeirante")
+    vazio = Quarto(numero="13", leito=1)
+    sala = Quarto(numero="Sala de Convivência", leito=0)
+    inativo = Quarto(numero="99", leito=3, ativo=False)
+    db_session.add_all([pessoa, lotado, com_vaga, vazio, sala, inativo])
+    db_session.commit()
+    for quarto, situacao in [
+        (lotado, SituacaoEstadia.EM_ACOMPANHAMENTO),
+        (com_vaga, SituacaoEstadia.EM_ACOMPANHAMENTO),
+        (vazio, SituacaoEstadia.FINALIZADA),
+    ]:
+        db_session.add(
+            Estadia(
+                id_pessoa=pessoa.id,
+                id_quarto=quarto.id,
+                id_usuario=usuario_geral.id,
+                data_entrada=datetime(2026, 1, 1),
+                situacao=situacao,
+            )
+        )
+    db_session.commit()
+
+    def numeros(**filtros):
+        resposta = client.get("/api/quartos", params=filtros, headers=cabecalho(usuario_geral))
+        return [q["numero"] for q in resposta.json()]
+
+    assert numeros(situacao="ativos") == ["11", "12", "13", "Sala de Convivência"]
+    assert numeros(situacao="com_vaga") == ["12", "13"]
+    assert numeros(situacao="lotados") == ["11"]
+    assert numeros(situacao="inativos") == ["99"]
+    assert len(numeros(situacao="todos")) == 5
+    assert numeros(situacao="com_vaga", busca="cadeir") == ["12"]
+    assert numeros(situacao="todos", busca="3") == ["13", "99"]

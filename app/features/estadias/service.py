@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -110,6 +110,10 @@ def listar(
     id_pessoa_acompanhante: int | None = None,
     situacao: SituacaoEstadia | None = None,
     busca: str | None = None,
+    data_entrada_inicio: date | None = None,
+    data_entrada_fim: date | None = None,
+    data_saida_inicio: date | None = None,
+    data_saida_fim: date | None = None,
     skip: int = 0,
     take: int = 50,
 ) -> tuple[list[Estadia], int]:
@@ -132,10 +136,25 @@ def listar(
         consulta = consulta.join(Pessoa, Pessoa.id == Estadia.id_pessoa).where(
             Pessoa.nome.ilike(f"%{busca}%")
         )
+    # As colunas têm hora: o dia final entra inteiro, até o último instante.
+    if data_entrada_inicio is not None:
+        consulta = consulta.where(
+            Estadia.data_entrada >= datetime.combine(data_entrada_inicio, time.min)
+        )
+    if data_entrada_fim is not None:
+        consulta = consulta.where(
+            Estadia.data_entrada <= datetime.combine(data_entrada_fim, time.max)
+        )
+    if data_saida_inicio is not None:
+        consulta = consulta.where(
+            Estadia.data_saida >= datetime.combine(data_saida_inicio, time.min)
+        )
+    if data_saida_fim is not None:
+        consulta = consulta.where(Estadia.data_saida <= datetime.combine(data_saida_fim, time.max))
 
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
     itens = db.scalars(
-        consulta.order_by(Estadia.data_entrada.desc()).offset(skip).limit(take)
+        consulta.order_by(Estadia.data_entrada.desc(), Estadia.id.desc()).offset(skip).limit(take)
     ).all()
     return list(itens), total
 

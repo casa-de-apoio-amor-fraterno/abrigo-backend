@@ -1,3 +1,5 @@
+from datetime import date
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -26,6 +28,10 @@ def listar(
     id_pessoa_acompanhante: int | None = None,
     situacao: SituacaoEstadia | None = None,
     busca: str | None = None,
+    data_entrada_inicio: date | None = None,
+    data_entrada_fim: date | None = None,
+    data_saida_inicio: date | None = None,
+    data_saida_fim: date | None = None,
     skip: int = 0,
     take: int = 50,
     db: Session = Depends(get_db),
@@ -36,6 +42,10 @@ def listar(
         id_pessoa_acompanhante=id_pessoa_acompanhante,
         situacao=situacao,
         busca=busca,
+        data_entrada_inicio=data_entrada_inicio,
+        data_entrada_fim=data_entrada_fim,
+        data_saida_inicio=data_saida_inicio,
+        data_saida_fim=data_saida_fim,
         skip=skip,
         take=take,
     )

@@ -1,17 +1,31 @@
 import io
 
 from PIL import Image
-from sqlalchemy import func, or_, select
+from sqlalchemy import distinct, func, or_, select
 from sqlalchemy.orm import Session
 
+from app.features.emprestimos.models import Emprestimo, EmprestimoItem
 from app.features.materiais.models import Material
-from app.features.materiais.schemas import MaterialCreate, MaterialUpdate
+from app.features.materiais.schemas import (
+    MaterialCreate,
+    MaterialUpdate,
+    OrdemMateriais,
+    SituacaoMaterial,
+)
+
+# Quem usou o material é `Emprestimo.id_pessoa`. Conta pessoas distintas, então
+# quem pegou o mesmo material duas vezes vale uma. Só números: nenhuma tela de
+# material mostra quem foram.
+_PESSOAS_AJUDADAS = func.count(distinct(Emprestimo.id_pessoa))
 
 
 def listar(
     db: Session,
     busca: str | None = None,
     apenas_disponiveis_emprestimo: bool = False,
+    situacao: SituacaoMaterial | None = None,
+    id_local: int | None = None,
+    ordem: OrdemMateriais = "descricao",
     skip: int = 0,
     take: int = 50,
 ) -> tuple[list[Material], int]:
@@ -23,10 +37,51 @@ def listar(
         )
     if apenas_disponiveis_emprestimo:
         consulta = consulta.where(Material.disponivel_emprestimo.is_(True))
+    if situacao is not None:
+        consulta = consulta.where(Material.situacao == situacao)
+    if id_local is not None:
+        consulta = consulta.where(Material.id_local == id_local)
 
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
-    itens = db.scalars(consulta.order_by(Material.descricao).offset(skip).limit(take)).all()
-    return list(itens), total
+
+    uso = (
+        select(EmprestimoItem.id_material, _PESSOAS_AJUDADAS.label("pessoas"))
+        .join(Emprestimo, Emprestimo.id == EmprestimoItem.id_emprestimo)
+        .where(Emprestimo.ativo.is_(True))
+        .group_by(EmprestimoItem.id_material)
+        .subquery()
+    )
+    pessoas = func.coalesce(uso.c.pessoas, 0)
+    # O id no fim desempata nomes repetidos, para nada se repetir entre páginas.
+    ordenacao = [Material.descricao, Material.id]
+    if ordem == "mais_usados":
+        ordenacao.insert(0, pessoas.desc())
+    linhas = db.execute(
+        consulta.add_columns(pessoas)
+        .outerjoin(uso, uso.c.id_material == Material.id)
+        .order_by(*ordenacao)
+        .offset(skip)
+        .limit(take)
+    ).all()
+
+    itens = []
+    for material, pessoas_ajudadas in linhas:
+        material.pessoas_ajudadas = pessoas_ajudadas  # atributo transiente, só da resposta
+        itens.append(material)
+    return itens, total
+
+
+def anexar_uso(db: Session, material: Material) -> Material:
+    """Anexa `pessoas_ajudadas` e `total_emprestimos` (atributos transientes)
+    para o detalhe. Conta devolvidos e em aberto; empréstimo excluído, não."""
+    pessoas, emprestimos = db.execute(
+        select(_PESSOAS_AJUDADAS, func.count(distinct(Emprestimo.id)))
+        .join(EmprestimoItem, EmprestimoItem.id_emprestimo == Emprestimo.id)
+        .where(EmprestimoItem.id_material == material.id, Emprestimo.ativo.is_(True))
+    ).one()
+    material.pessoas_ajudadas = pessoas  # type: ignore[attr-defined]
+    material.total_emprestimos = emprestimos  # type: ignore[attr-defined]
+    return material
 
 
 def buscar(db: Session, material_id: int) -> Material | None:

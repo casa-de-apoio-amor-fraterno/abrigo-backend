@@ -5,6 +5,7 @@ from app.core.database import get_db
 from app.features.auth.dependencies import usuario_atual
 from app.features.voluntarios import service
 from app.features.voluntarios.schemas import (
+    SituacaoVoluntario,
     VoluntarioContatoCreate,
     VoluntarioContatoResponse,
     VoluntarioContatoUpdate,
@@ -19,9 +20,13 @@ router = APIRouter(dependencies=[Depends(usuario_atual)])
 
 @router.get("")
 def listar(
-    busca: str | None = None, skip: int = 0, take: int = 50, db: Session = Depends(get_db)
+    busca: str | None = None,
+    situacao: SituacaoVoluntario = "ativos",
+    skip: int = 0,
+    take: int = 50,
+    db: Session = Depends(get_db),
 ) -> dict:
-    itens, total = service.listar(db, busca=busca, skip=skip, take=take)
+    itens, total = service.listar(db, busca=busca, situacao=situacao, skip=skip, take=take)
     return {"items": [VoluntarioResumoResponse.model_validate(v) for v in itens], "total": total}
 
 

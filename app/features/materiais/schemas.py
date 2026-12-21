@@ -11,6 +11,9 @@ from pydantic import BaseModel, ConfigDict
 SituacaoMaterial = Literal["Disponível", "Alocado", "Emprestado", "Inutilizado"]
 
 
+OrdemMateriais = Literal["descricao", "mais_usados"]
+
+
 class MaterialBase(BaseModel):
     descricao: str
     numero_patrimonio: str | None = None
@@ -38,6 +41,7 @@ class MaterialResumoResponse(BaseModel):
     situacao: SituacaoMaterial
     disponivel_emprestimo: bool
     tem_foto: bool
+    pessoas_ajudadas: int
 
 
 class MaterialResponse(MaterialBase):
@@ -46,6 +50,11 @@ class MaterialResponse(MaterialBase):
     id: int
     ativo: bool | None
     tem_foto: bool
+
+
+class MaterialDetalheResponse(MaterialResponse):
+    pessoas_ajudadas: int
+    total_emprestimos: int
 
 
 class MaterialInutilizarRequest(BaseModel):

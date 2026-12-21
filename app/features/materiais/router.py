@@ -8,10 +8,13 @@ from app.features.materiais import service
 from app.features.materiais.schemas import (
     MaterialAlocarRequest,
     MaterialCreate,
+    MaterialDetalheResponse,
     MaterialInutilizarRequest,
     MaterialResponse,
     MaterialResumoResponse,
     MaterialUpdate,
+    OrdemMateriais,
+    SituacaoMaterial,
 )
 from app.features.materiais_locais import service as materiais_locais_service
 
@@ -22,6 +25,9 @@ router = APIRouter(dependencies=[Depends(usuario_atual)])
 def listar(
     busca: str | None = None,
     apenas_disponiveis_emprestimo: bool = False,
+    situacao: SituacaoMaterial | None = None,
+    id_local: int | None = None,
+    ordem: OrdemMateriais = "descricao",
     skip: int = 0,
     take: int = 50,
     db: Session = Depends(get_db),
@@ -30,18 +36,21 @@ def listar(
         db,
         busca=busca,
         apenas_disponiveis_emprestimo=apenas_disponiveis_emprestimo,
+        situacao=situacao,
+        id_local=id_local,
+        ordem=ordem,
         skip=skip,
         take=take,
     )
     return {"items": [MaterialResumoResponse.model_validate(m) for m in itens], "total": total}
 
 
-@router.get("/{material_id}", response_model=MaterialResponse)
-def buscar(material_id: int, db: Session = Depends(get_db)) -> MaterialResponse:
+@router.get("/{material_id}", response_model=MaterialDetalheResponse)
+def buscar(material_id: int, db: Session = Depends(get_db)) -> MaterialDetalheResponse:
     material = service.buscar(db, material_id)
     if material is None:
         raise HTTPException(status_code=404, detail="Material não encontrado")
-    return MaterialResponse.model_validate(material)
+    return MaterialDetalheResponse.model_validate(service.anexar_uso(db, material))
 
 
 @router.post("", response_model=MaterialResponse, status_code=201)

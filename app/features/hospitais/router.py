@@ -4,14 +4,25 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.features.auth.dependencies import usuario_atual
 from app.features.hospitais import service
-from app.features.hospitais.schemas import HospitalCreate, HospitalResponse, HospitalUpdate
+from app.features.hospitais.schemas import (
+    HospitalCreate,
+    HospitalResponse,
+    HospitalUpdate,
+    SituacaoHospital,
+)
 
 router = APIRouter(dependencies=[Depends(usuario_atual)])
 
 
 @router.get("", response_model=list[HospitalResponse])
-def listar(apenas_ativos: bool = True, db: Session = Depends(get_db)) -> list[HospitalResponse]:
-    return [HospitalResponse.model_validate(h) for h in service.listar(db, apenas_ativos=apenas_ativos)]
+def listar(
+    apenas_ativos: bool = True,
+    situacao: SituacaoHospital | None = None,
+    busca: str | None = None,
+    db: Session = Depends(get_db),
+) -> list[HospitalResponse]:
+    hospitais = service.listar(db, apenas_ativos=apenas_ativos, situacao=situacao, busca=busca)
+    return [HospitalResponse.model_validate(h) for h in hospitais]
 
 
 @router.get("/{hospital_id}", response_model=HospitalResponse)
