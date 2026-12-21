@@ -70,7 +70,7 @@ app/
 | `Acompanhamento` | `acompanhamentos/` |
 | `Hospital` / `Municipio` / `Estado` | `cadastros_base/` |
 | `Quarto` / `Disponibilidade` | `quartos/` |
-| `Usuario` | `usuarios/` (+ `auth/` para login) |
+| `Usuario` | `usuarios/` (autor dos registros; o login é do CAAF, ver `auth/`) |
 
 Cada feature nova deve seguir o mesmo padrão da feature `pessoas/` (que serve
 de referência) e documentar sua origem em um `.legacy.md`.
@@ -93,16 +93,20 @@ nomes de coluna reais (confirmados no dump, não só nos formulários Delphi —
 ver `pessoa.legacy.md` para um caso em que o formulário escondia uma coluna
 que existe de verdade) em vez de inventar um schema do zero.
 
-### Exemplo aplicado: login e senha em texto plano
+### Login e autor dos registros
 
-O sistema legado guarda e compara a senha em **texto plano**
-(`SELECT ... FROM usuario WHERE login = :Login AND senha = :Senha`, ver
-`app/features/usuarios/usuario.legacy.md`) e **nunca checa se o usuário está
-ativo** — um bug de segurança real, corrigido deliberadamente no sistema
-novo. A migração de senha não força reset de ninguém: o schema já nasce com
-`usuario.senha_hash`, e o login (`app/features/auth/service.py`) usa hash se
-existir, ou valida pelo texto plano legado e grava o hash na hora (lazy
-migration no primeiro login do sistema novo).
+O login, os usuários e os perfis são do CAAF. O Abrigo não guarda senha nem
+emite token:
+
+1. O frontend obtém do CAAF um token assinado, válido por cerca de 15 minutos.
+2. O backend confere a assinatura com a chave pública (`CAAF_JWKS_URL`) e só
+   aceita quem tem perfil no setor `abrigo`: `geral` ou `assistente_social`.
+3. No primeiro acesso, a pessoa ganha uma linha em `usuario` com o nome e o id
+   do CAAF (`caaf_id`). É o `id_usuario` dessa linha que os registros guardam.
+
+As linhas antigas de `usuario` não dão acesso e ficam só porque os registros
+apontam para elas. Na API e nas telas, aparecem como "Usuário antigo". Ver
+[`usuario.legacy.md`](app/features/usuarios/usuario.legacy.md).
 
 ## Instalação e execução local
 
@@ -141,13 +145,10 @@ copy .env.example .env          # Windows (Linux/macOS: cp .env.example .env)
 # edite o .env se a sua senha/porta/nome do banco Postgres for diferente do padrão
 ```
 
-Com o Postgres rodando (Docker ou local), aplique as migrações e crie o
-primeiro usuário — não existe cadastro de usuário pela própria aplicação,
-só por linha de comando:
+Com o Postgres rodando (Docker ou local), aplique as migrações:
 
 ```bash
 alembic upgrade head
-python -m app.scripts.criar_usuario admin senha123 "Administrador"
 ```
 
 Suba a API:
@@ -164,13 +165,9 @@ curl http://localhost:8000/api/health
 # {"status":"ok"}
 ```
 
-Login de teste com o usuário criado acima:
-
-```bash
-curl -X POST http://localhost:8000/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"usuario":"admin","senha":"senha123"}'
-```
+Para entrar, o CAAF (`caaf-backend` e `caaf-frontend`) também precisa estar
+rodando, com o endereço do Abrigo em `URLS_SETORES` e um usuário com perfil
+no setor `abrigo`.
 
 ### Testes e lint
 

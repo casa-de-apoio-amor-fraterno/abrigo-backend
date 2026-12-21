@@ -39,9 +39,7 @@ class EmprestimoItemBase(BaseModel):
 
 
 class EmprestimoItemCreate(EmprestimoItemBase):
-    # Quem registrou a inclusão/edição — usado só para gravar
-    # `EmprestimoHistorico` (ver service.py); mesmo padrão de
-    # `Estadia.id_usuario`, não é um dado do item em si.
+    # Aceito por compatibilidade: o histórico usa o usuário do login.
     id_usuario: int
 
 
@@ -76,15 +74,13 @@ class EmprestimoUpdate(EmprestimoBase):
 
 
 class EmprestimoDevolverRequest(BaseModel):
-    # Quem registrou a devolução — usado só para gravar
-    # `EmprestimoHistorico` (mesmo padrão de `EmprestimoItemCreate.id_usuario`).
+    # Aceito por compatibilidade: o histórico usa o usuário do login.
     id_usuario: int
     data_devolucao: date | None = None
 
 
 class EmprestimoRenovarRequest(BaseModel):
-    # Quem registrou a renovação — mesmo padrão de
-    # `EmprestimoDevolverRequest.id_usuario`.
+    # Aceito por compatibilidade: o histórico usa o usuário do login.
     id_usuario: int
     # Quantos dias somar à data prevista de devolução atual (ou a partir de
     # hoje, se o empréstimo ainda não tinha prazo) — ver `service.renovar`.
@@ -135,6 +131,7 @@ class EmprestimoHistoricoResponse(BaseModel):
     id: int
     id_emprestimo: int
     id_usuario: int
+    nome_usuario: str
     tipo: str
     observacao: str
     data_cadastro: datetime
@@ -190,7 +187,7 @@ class LinkAssinaturaResponse(BaseModel):
 
     id: int
     token: str
-    # Código curto (ex.: K7M2-9PQX) — alternativa ao link, digitado na tela de login.
+    # Código curto (ex.: K7M2-9PQX) — alternativa ao link, digitado em /paciente.
     codigo: str
     expira_em: datetime
 

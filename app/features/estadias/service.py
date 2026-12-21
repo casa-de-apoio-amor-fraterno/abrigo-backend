@@ -144,7 +144,7 @@ def buscar(db: Session, estadia_id: int) -> Estadia | None:
     return db.get(Estadia, estadia_id)
 
 
-def criar(db: Session, dados: EstadiaCreate) -> Estadia:
+def criar(db: Session, dados: EstadiaCreate, id_usuario: int) -> Estadia:
     campos_estadia = dados.model_dump(exclude={"acompanhantes"})
     estadia = Estadia(**campos_estadia)
     db.add(estadia)
@@ -159,7 +159,7 @@ def criar(db: Session, dados: EstadiaCreate) -> Estadia:
     _registrar_historico(
         db,
         estadia.id,
-        dados.id_usuario,
+        id_usuario,
         "Inclusão",
         f"Estadia criada — quarto {numero_quarto}, {estadia.tipo_pessoa.value}, "
         f"situação {estadia.situacao.value}.",
@@ -167,14 +167,14 @@ def criar(db: Session, dados: EstadiaCreate) -> Estadia:
     return estadia
 
 
-def atualizar(db: Session, estadia: Estadia, dados: EstadiaUpdate) -> Estadia:
+def atualizar(db: Session, estadia: Estadia, dados: EstadiaUpdate, id_usuario: int) -> Estadia:
     descricao = _descricao_alteracao(db, estadia, dados)
     for campo, valor in dados.model_dump().items():
         setattr(estadia, campo, valor)
     db.commit()
     db.refresh(estadia)
     if descricao:
-        _registrar_historico(db, estadia.id, dados.id_usuario, "Alteração", descricao)
+        _registrar_historico(db, estadia.id, id_usuario, "Alteração", descricao)
     return estadia
 
 

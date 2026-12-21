@@ -261,7 +261,7 @@ def listar_alertas_vencimento(
     ]
 
 
-def criar(db: Session, dados: EmprestimoCreate) -> Emprestimo:
+def criar(db: Session, dados: EmprestimoCreate, id_usuario: int) -> Emprestimo:
     _validar_itens_duplicados_na_criacao(dados.itens)
 
     # Situação inicial do cabeçalho é sempre "Pendente" (mesmo default do
@@ -278,20 +278,20 @@ def criar(db: Session, dados: EmprestimoCreate) -> Emprestimo:
             id_emprestimo=emprestimo.id, **item_dados.model_dump(exclude={"id_usuario"})
         )
         db.add(item)
-        itens_criados.append((item, item_dados.id_usuario))
+        itens_criados.append(item)
 
     db.commit()
     db.refresh(emprestimo)
     _recalcular_situacao(db, emprestimo)
-    _registrar_historico(db, emprestimo.id, dados.id_usuario, "Inclusão", "Cadastro do registro.")
+    _registrar_historico(db, emprestimo.id, id_usuario, "Inclusão", "Cadastro do registro.")
 
-    for item, id_usuario_item in itens_criados:
+    for item in itens_criados:
         db.refresh(item)
         _sincronizar_situacao_material(db, item)
         _registrar_historico(
             db,
             emprestimo.id,
-            id_usuario_item,
+            id_usuario,
             "Item incluído",
             f"Item incluído: {_descricao_item(db, item)}",
         )
@@ -299,7 +299,9 @@ def criar(db: Session, dados: EmprestimoCreate) -> Emprestimo:
     return emprestimo
 
 
-def atualizar(db: Session, emprestimo: Emprestimo, dados: EmprestimoUpdate) -> Emprestimo:
+def atualizar(
+    db: Session, emprestimo: Emprestimo, dados: EmprestimoUpdate, id_usuario: int
+) -> Emprestimo:
     observacao_anterior = emprestimo.observacao or ""
 
     for campo, valor in dados.model_dump().items():
@@ -319,7 +321,7 @@ def atualizar(db: Session, emprestimo: Emprestimo, dados: EmprestimoUpdate) -> E
             texto = f'Observação alterada de "{observacao_anterior}" para "{observacao_nova}"'
 
         if texto:
-            _registrar_historico(db, emprestimo.id, dados.id_usuario, "Alteração", texto)
+            _registrar_historico(db, emprestimo.id, id_usuario, "Alteração", texto)
 
     return emprestimo
 
@@ -361,7 +363,9 @@ def listar_itens(db: Session, emprestimo_id: int) -> list[EmprestimoItem]:
     return _anexar_material(db, itens)
 
 
-def adicionar_item(db: Session, emprestimo_id: int, dados: EmprestimoItemCreate) -> EmprestimoItem:
+def adicionar_item(
+    db: Session, emprestimo_id: int, dados: EmprestimoItemCreate, id_usuario: int
+) -> EmprestimoItem:
     if dados.situacao != "Devolvido":
         _verificar_material_duplicado(db, emprestimo_id, dados.id_material)
 
@@ -376,7 +380,7 @@ def adicionar_item(db: Session, emprestimo_id: int, dados: EmprestimoItemCreate)
         _recalcular_situacao(db, emprestimo)
     _sincronizar_situacao_material(db, item)
     _registrar_historico(
-        db, emprestimo_id, dados.id_usuario, "Item incluído", f"Item incluído: {_descricao_item(db, item)}"
+        db, emprestimo_id, id_usuario, "Item incluído", f"Item incluído: {_descricao_item(db, item)}"
     )
     _anexar_material(db, [item])
     return item
@@ -387,7 +391,7 @@ def buscar_item(db: Session, item_id: int) -> EmprestimoItem | None:
 
 
 def atualizar_item(
-    db: Session, item: EmprestimoItem, dados: EmprestimoItemUpdate
+    db: Session, item: EmprestimoItem, dados: EmprestimoItemUpdate, id_usuario: int
 ) -> EmprestimoItem:
     if dados.situacao != "Devolvido":
         _verificar_material_duplicado(
@@ -403,7 +407,7 @@ def atualizar_item(
         _recalcular_situacao(db, emprestimo)
     _sincronizar_situacao_material(db, item)
     _registrar_historico(
-        db, item.id_emprestimo, dados.id_usuario, "Item alterado", f"Item alterado: {_descricao_item(db, item)}"
+        db, item.id_emprestimo, id_usuario, "Item alterado", f"Item alterado: {_descricao_item(db, item)}"
     )
     _anexar_material(db, [item])
     return item

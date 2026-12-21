@@ -1,19 +1,15 @@
 from datetime import date
 
-from app.core.security import criar_token_acesso
 from app.features.emprestimos.models import Emprestimo, EmprestimoItem
 from app.features.materiais.models import Material
 from app.features.materiais_locais.models import MaterialLocal
 from app.features.pessoas.models import Pessoa
 from app.features.usuarios.models import Usuario
-
-
-def _auth_header(usuario) -> dict:
-    return {"Authorization": f"Bearer {criar_token_acesso(usuario.id)}"}
+from tests.caaf import cabecalho
 
 
 def _preparar(db_session) -> dict:
-    usuario = Usuario(login="joana", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=101, nome="Joana", perfil="geral")
     local = MaterialLocal(nome="Casa")
     maria = Pessoa(nome="Maria", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
     jose = Pessoa(nome="José", data_nascimento=date(1980, 1, 1), data_cadastro=date.today())
@@ -49,7 +45,7 @@ def test_resumo_historico_material(client, db_session):
 
     resposta = client.get(
         f"/api/relatorios/historico-material/resumo?id_material={deps['material'].id}",
-        headers=_auth_header(deps["usuario"]),
+        headers=cabecalho(deps["usuario"]),
     )
 
     assert resposta.status_code == 200
@@ -64,7 +60,7 @@ def test_pdf_historico_material(client, db_session):
 
     resposta = client.get(
         f"/api/relatorios/historico-material/pdf?id_material={deps['material'].id}",
-        headers=_auth_header(deps["usuario"]),
+        headers=cabecalho(deps["usuario"]),
     )
 
     assert resposta.status_code == 200
@@ -75,7 +71,7 @@ def test_historico_material_inexistente_retorna_404(client, db_session):
     deps = _preparar(db_session)
 
     resposta = client.get(
-        "/api/relatorios/historico-material/pdf?id_material=99999", headers=_auth_header(deps["usuario"])
+        "/api/relatorios/historico-material/pdf?id_material=99999", headers=cabecalho(deps["usuario"])
     )
 
     assert resposta.status_code == 404

@@ -1,7 +1,7 @@
 from datetime import date
 
-from app.core.security import criar_token_acesso
 from app.features.pessoas.models import Pessoa
+from tests.caaf import cabecalho
 
 
 def _criar_pessoa(db_session) -> Pessoa:
@@ -12,11 +12,6 @@ def _criar_pessoa(db_session) -> Pessoa:
     return pessoa
 
 
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
-
-
 def test_listar_sem_token_retorna_401(client, db_session):
     pessoa = _criar_pessoa(db_session)
 
@@ -25,47 +20,47 @@ def test_listar_sem_token_retorna_401(client, db_session):
     assert resposta.status_code == 401
 
 
-def test_listar_com_perfil_errado_retorna_403(client, db_session, usuario_migrado):
+def test_listar_com_perfil_errado_retorna_403(client, db_session, usuario_geral):
     pessoa = _criar_pessoa(db_session)
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa.id}/avaliacoes-sociais", headers=_auth_header(usuario_migrado)
+        f"/api/pessoas/{pessoa.id}/avaliacoes-sociais", headers=cabecalho(usuario_geral)
     )
 
     assert resposta.status_code == 403
 
 
-def test_criar_e_listar_avaliacao_com_perfil_correto(client, db_session, usuario_legado):
+def test_criar_e_listar_avaliacao_com_perfil_correto(client, db_session, usuario_assistente):
     pessoa = _criar_pessoa(db_session)
 
     resposta = client.post(
         f"/api/pessoas/{pessoa.id}/avaliacoes-sociais",
         json={"fumante": True, "residencia": "Alugada", "renda_mensal_familiar": "1.300,00"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     assert resposta.status_code == 201
     assert resposta.json()["fumante"] is True
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa.id}/avaliacoes-sociais", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{pessoa.id}/avaliacoes-sociais", headers=cabecalho(usuario_assistente)
     )
     assert resposta.status_code == 200
     assert len(resposta.json()) == 1
 
 
-def test_atualizar_avaliacao(client, db_session, usuario_legado):
+def test_atualizar_avaliacao(client, db_session, usuario_assistente):
     pessoa = _criar_pessoa(db_session)
     resposta = client.post(
         f"/api/pessoas/{pessoa.id}/avaliacoes-sociais",
         json={"residencia": "Própria"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     avaliacao_id = resposta.json()["id"]
 
     resposta = client.put(
         f"/api/pessoas/{pessoa.id}/avaliacoes-sociais/{avaliacao_id}",
         json={"residencia": "Alugada", "casos_cancer_familia": "Sim"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 200
@@ -73,7 +68,7 @@ def test_atualizar_avaliacao(client, db_session, usuario_legado):
     assert resposta.json()["casos_cancer_familia"] == "Sim"
 
 
-def test_atualizar_avaliacao_de_outra_pessoa_retorna_404(client, db_session, usuario_legado):
+def test_atualizar_avaliacao_de_outra_pessoa_retorna_404(client, db_session, usuario_assistente):
     pessoa_1 = _criar_pessoa(db_session)
     pessoa_2 = Pessoa(nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today())
     db_session.add(pessoa_2)
@@ -83,14 +78,14 @@ def test_atualizar_avaliacao_de_outra_pessoa_retorna_404(client, db_session, usu
     resposta = client.post(
         f"/api/pessoas/{pessoa_1.id}/avaliacoes-sociais",
         json={},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     avaliacao_id = resposta.json()["id"]
 
     resposta = client.put(
         f"/api/pessoas/{pessoa_2.id}/avaliacoes-sociais/{avaliacao_id}",
         json={},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 404

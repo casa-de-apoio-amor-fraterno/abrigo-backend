@@ -1,10 +1,5 @@
-from app.core.security import criar_token_acesso
 from app.features.voluntarios.models import Voluntario
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def test_listar_exige_login(client):
@@ -13,14 +8,14 @@ def test_listar_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_listar_vazio(client, usuario_legado):
-    resposta = client.get("/api/voluntarios", headers=_auth_header(usuario_legado))
+def test_listar_vazio(client, usuario_assistente):
+    resposta = client.get("/api/voluntarios", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     assert resposta.json() == {"items": [], "total": 0}
 
 
-def test_listar_com_busca_por_nome(client, db_session, usuario_legado):
+def test_listar_com_busca_por_nome(client, db_session, usuario_assistente):
     db_session.add_all(
         [
             Voluntario(nome="Adélio Zbiegniew Rzewuski", cpf="00468703934"),
@@ -30,7 +25,7 @@ def test_listar_com_busca_por_nome(client, db_session, usuario_legado):
     db_session.commit()
 
     resposta = client.get(
-        "/api/voluntarios", params={"busca": "amanda"}, headers=_auth_header(usuario_legado)
+        "/api/voluntarios", params={"busca": "amanda"}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
@@ -39,17 +34,17 @@ def test_listar_com_busca_por_nome(client, db_session, usuario_legado):
     assert corpo["items"][0]["nome"] == "Amanda Burmester"
 
 
-def test_listar_nao_traz_inativo(client, db_session, usuario_legado):
+def test_listar_nao_traz_inativo(client, db_session, usuario_assistente):
     db_session.add(Voluntario(nome="Inativo", ativo=False))
     db_session.commit()
 
-    resposta = client.get("/api/voluntarios", headers=_auth_header(usuario_legado))
+    resposta = client.get("/api/voluntarios", headers=cabecalho(usuario_assistente))
 
     assert resposta.json()["total"] == 0
 
 
-def test_criar_e_buscar_voluntario(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_criar_e_buscar_voluntario(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/voluntarios",
         json={"nome": "Ana Rita", "setor": "Roupas"},
@@ -64,8 +59,8 @@ def test_criar_e_buscar_voluntario(client, usuario_legado):
     assert resposta.json()["telefone_principal"] is None
 
 
-def test_criar_voluntario_com_contatos_aninhados(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_criar_voluntario_com_contatos_aninhados(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/voluntarios",
         json={
@@ -88,8 +83,8 @@ def test_criar_voluntario_com_contatos_aninhados(client, usuario_legado):
     assert {c["numero"] for c in contatos} == {"42999990000", "42988880000"}
 
 
-def test_atualizar_voluntario(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_atualizar_voluntario(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post("/api/voluntarios", json={"nome": "Carla"}, headers=headers)
     voluntario_id = resposta.json()["id"]
 
@@ -104,8 +99,8 @@ def test_atualizar_voluntario(client, usuario_legado):
     assert resposta.json()["setor"] == "Nutrição"
 
 
-def test_inativar_voluntario(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_inativar_voluntario(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post("/api/voluntarios", json={"nome": "Cecília"}, headers=headers)
     voluntario_id = resposta.json()["id"]
 
@@ -116,14 +111,14 @@ def test_inativar_voluntario(client, usuario_legado):
     assert resposta.json()["total"] == 0
 
 
-def test_buscar_voluntario_inexistente(client, usuario_legado):
-    resposta = client.get("/api/voluntarios/999", headers=_auth_header(usuario_legado))
+def test_buscar_voluntario_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/voluntarios/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def test_adicionar_contato_e_ver_telefone_principal(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_adicionar_contato_e_ver_telefone_principal(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     voluntario_id = client.post("/api/voluntarios", json={"nome": "Dora"}, headers=headers).json()["id"]
 
     resposta = client.post(
@@ -141,8 +136,8 @@ def test_adicionar_contato_e_ver_telefone_principal(client, usuario_legado):
     assert item["telefone_principal"] == "47988132030"
 
 
-def test_atualizar_e_remover_contato(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_atualizar_e_remover_contato(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     voluntario_id = client.post("/api/voluntarios", json={"nome": "Elza"}, headers=headers).json()["id"]
     contato_id = client.post(
         f"/api/voluntarios/{voluntario_id}/contatos", json={"numero": "111"}, headers=headers

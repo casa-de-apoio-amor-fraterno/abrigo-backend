@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.features.auth.dependencies import exigir_perfil
+from app.features.auth.dependencies import ASSISTENTE_SOCIAL, exigir_perfil
 from app.features.avaliacao_social import service
 from app.features.avaliacao_social.schemas import (
     AvaliacaoSocialCreate,
@@ -10,7 +10,7 @@ from app.features.avaliacao_social.schemas import (
     AvaliacaoSocialUpdate,
 )
 
-router = APIRouter(dependencies=[Depends(exigir_perfil("Assistente Social"))])
+router = APIRouter(dependencies=[Depends(exigir_perfil(ASSISTENTE_SOCIAL))])
 
 
 @router.get("", response_model=list[AvaliacaoSocialResponse])

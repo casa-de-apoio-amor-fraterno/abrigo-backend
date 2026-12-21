@@ -3,7 +3,7 @@
 # dashboard, apontando pra este repositório. Build via Docker (ver
 # Dockerfile) — a imagem já builda o frontend (repo separado) junto.
 #
-# Segredos reais (DATABASE_URL, CORS_ORIGINS) ficam com `sync: false`: o
+# Os valores reais (DATABASE_URL, CORS_ORIGINS e os endereços do CAAF) ficam com `sync: false`: o
 # Render pede pra preencher manualmente no dashboard na primeira vez, nunca
 # ficam neste arquivo nem no repositório.
 services:
@@ -18,9 +18,7 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
-      - key: JWT_SECRET_KEY
-        generateValue: true
-      - key: JWT_ALGORITHM
-        value: HS256
-      - key: JWT_EXPIRES_MINUTES
-        value: "480"
+      - key: URL_CAAF
+        sync: false
+      - key: CAAF_JWKS_URL
+        sync: false

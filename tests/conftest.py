@@ -1,3 +1,14 @@
+import os
+
+# Antes de importar a aplicação: os testes nunca usam o .env nem o CAAF reais.
+os.environ.update(
+    DATABASE_URL="sqlite://",
+    URL_CAAF="https://caaf.teste",
+    CAAF_JWKS_URL="http://127.0.0.1:9/jwks",
+)
+
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -6,10 +17,20 @@ from sqlalchemy.pool import StaticPool
 
 from app.core import rate_limit
 from app.core.database import Base, get_db
-from app.core.security import hash_senha
+from app.features.auth import token as token_caaf
 from app.features.materiais_locais.models import MaterialLocal
 from app.features.usuarios.models import Usuario
 from app.main import app
+from tests.caaf import CHAVE
+
+
+@pytest.fixture(autouse=True)
+def chave_caaf(monkeypatch) -> None:
+    monkeypatch.setattr(
+        token_caaf._chaves,
+        "get_signing_key_from_jwt",
+        lambda _: SimpleNamespace(key=CHAVE.public_key()),
+    )
 
 
 @pytest.fixture()
@@ -43,8 +64,8 @@ def client(db_session):
 
 @pytest.fixture()
 def usuario_legado(db_session) -> Usuario:
-    """Usuário com senha em texto plano, como no sistema legado."""
-    usuario = Usuario(login="joana", nome="Joana Assistente Social", perfil="Assistente Social", senha="123456")
+    """Linha antiga, do sistema legado, com senha em texto plano."""
+    usuario = Usuario(login="joana", nome="Joana Antiga", perfil="Geral", senha="123456")
     db_session.add(usuario)
     db_session.commit()
     db_session.refresh(usuario)
@@ -52,15 +73,9 @@ def usuario_legado(db_session) -> Usuario:
 
 
 @pytest.fixture()
-def usuario_inativo(db_session) -> Usuario:
-    """Usuário desativado — não deve conseguir logar (correção em relação ao legado)."""
-    usuario = Usuario(
-        login="thiago",
-        nome="Thiago",
-        perfil="Geral",
-        senha="plantonista",
-        ativo=False,
-    )
+def usuario_assistente(db_session) -> Usuario:
+    """Usuário do CAAF com perfil Assistente Social."""
+    usuario = Usuario(caaf_id=1, nome="Joana Assistente Social", perfil="assistente_social")
     db_session.add(usuario)
     db_session.commit()
     db_session.refresh(usuario)
@@ -79,15 +94,9 @@ def local_casa(db_session) -> MaterialLocal:
 
 
 @pytest.fixture()
-def usuario_migrado(db_session) -> Usuario:
-    """Usuário que já logou uma vez no sistema novo (senha_hash preenchida)."""
-    usuario = Usuario(
-        login="carlos",
-        nome="Carlos Coordenador",
-        perfil="Geral",
-        senha=None,
-        senha_hash=hash_senha("abc12345"),
-    )
+def usuario_geral(db_session) -> Usuario:
+    """Usuário do CAAF com perfil Geral."""
+    usuario = Usuario(caaf_id=2, nome="Carlos Coordenador", perfil="geral")
     db_session.add(usuario)
     db_session.commit()
     db_session.refresh(usuario)

@@ -6,21 +6,23 @@ Uso:
 Sem `--confirmar`, roda em modo dry-run: só lista quantos usuários seriam
 afetados, sem gravar nada.
 
-Por quê: o login (`app/features/auth/service.py`) já migra a senha de texto
-plano pra hash sozinho, mas só quando o usuário loga pela primeira vez no
-sistema novo — até lá, a senha continua em texto plano no banco. Rodar este
-script logo após o ETL do MySQL legado (ver docs/migracao-postgres.md)
-elimina esse texto plano de uma vez, sem depender de cada usuário logar.
+Por quê: o login é do CAAF e estas senhas não dão mais acesso, mas a pessoa
+pode usar a mesma em outro lugar. Rodar logo após o ETL do MySQL legado (ver
+docs/migracao-postgres.md) elimina o texto plano de uma vez.
 """
 
 import sys
 
+import bcrypt
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import SessionLocal
-from app.core.security import hash_senha
 from app.features.usuarios.models import Usuario
+
+
+def hash_senha(senha: str) -> str:
+    return bcrypt.hashpw(senha.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
 
 def listar_pendentes(db: Session) -> list[Usuario]:

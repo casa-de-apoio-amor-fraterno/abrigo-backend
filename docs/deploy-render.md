@@ -50,8 +50,12 @@ Na tela de confirmação, ele vai pedir pra preencher os valores marcados
   troquem pela URL real (só importa se algum dia acessarem a API de outra
   origem, ex. testando de outro app).
 
-`JWT_SECRET_KEY` é gerada automaticamente pelo Render (`generateValue:
-true` no blueprint) — não precisa preencher.
+- **`URL_CAAF`** e **`CAAF_JWKS_URL`**: endereço do CAAF e da chave pública
+  dele (`https://<caaf>/api/auth/jwks`).
+
+**Atenção:** o CAAF e o Abrigo precisam estar no mesmo domínio (ex.:
+`caaf.exemplo.org` e `abrigo.exemplo.org`). Os endereços `*.onrender.com`
+contam como sites diferentes, e neles o login não funciona.
 
 ### 3. Deploy
 
@@ -65,15 +69,12 @@ https://abrigo-backend-xxxx.onrender.com
 ```
 
 Testar: abrir `https://<sua-url>/api/health` (deve responder
-`{"status": "ok"}`) e depois a raiz `https://<sua-url>/` (deve abrir a
-tela de login do Abrigo).
+`{"status": "ok"}`) e depois a raiz `https://<sua-url>/` (deve levar
+ao login do CAAF).
 
 ### 4. Login
 
-Usem o usuário master já criado no banco Neon:
-- login: `master`
-- senha: a que foi definida quando o banco foi populado — troquem assim
-  que possível pelo próprio app.
+O usuário é criado no CAAF, com perfil no setor Abrigo.
 
 ## Avisos do plano gratuito
 

@@ -15,9 +15,13 @@ from app.features.estadias import models as estadias_models  # noqa: F401
 from app.features.estados import models as estados_models  # noqa: F401
 from app.features.hospitais import models as hospitais_models  # noqa: F401
 from app.features.materiais import models as materiais_models  # noqa: F401
+from app.features.materiais_locais import models as materiais_locais_models  # noqa: F401
 from app.features.municipios import models as municipios_models  # noqa: F401
 from app.features.pessoas import models as pessoas_models  # noqa: F401
 from app.features.quartos import models as quartos_models  # noqa: F401
+from app.features.solicitacoes_cadastro import (
+    models as solicitacoes_cadastro_models,  # noqa: F401
+)
 from app.features.usuarios import models as usuarios_models  # noqa: F401
 from app.features.voluntarios import models as voluntarios_models  # noqa: F401
 

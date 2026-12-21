@@ -1,21 +1,16 @@
 from datetime import date
 
-from app.core.security import criar_token_acesso
 from app.features.emprestimos.models import Emprestimo
 from app.features.materiais.models import Material
 from app.features.materiais_locais.models import MaterialLocal
 from app.features.pessoas.models import Pessoa
 from app.features.usuarios.models import Usuario
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def _criar_dependencias(db_session) -> dict:
     pessoa = Pessoa(nome="Maria da Silva", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
-    usuario = Usuario(login="joana", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=101, nome="Joana", perfil="geral")
     local_casa = MaterialLocal(nome="Casa")
     db_session.add_all([pessoa, usuario, local_casa])
     db_session.commit()
@@ -36,8 +31,8 @@ def test_listar_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_listar_vazio(client, usuario_legado):
-    resposta = client.get("/api/emprestimos", headers=_auth_header(usuario_legado))
+def test_listar_vazio(client, usuario_assistente):
+    resposta = client.get("/api/emprestimos", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     assert resposta.json() == {"items": [], "total": 0}
@@ -45,7 +40,7 @@ def test_listar_vazio(client, usuario_legado):
 
 def test_criar_e_buscar_emprestimo(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     resposta = client.post(
         "/api/emprestimos",
@@ -63,7 +58,7 @@ def test_criar_e_buscar_emprestimo(client, db_session):
 
 def test_criar_emprestimo_com_itens_aninhados(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     resposta = client.post(
         "/api/emprestimos",
@@ -100,7 +95,7 @@ def test_criar_emprestimo_com_itens_aninhados(client, db_session):
 
 def test_listar_filtrado_por_situacao(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     db_session.add_all(
         [
             Emprestimo(id_pessoa=deps["pessoa"].id, id_usuario=deps["usuario"].id, situacao="Pendente"),
@@ -119,7 +114,7 @@ def test_listar_filtrado_por_situacao(client, db_session):
 
 def test_listar_filtrado_por_busca_nome_pessoa(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     outra_pessoa = Pessoa(nome="João Pereira", data_nascimento=date(1985, 3, 3), data_cadastro=date.today())
     db_session.add(outra_pessoa)
     db_session.commit()
@@ -143,7 +138,7 @@ def test_listar_filtrado_por_busca_nome_pessoa(client, db_session):
 
 def test_inativar_emprestimo(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -160,7 +155,7 @@ def test_inativar_emprestimo(client, db_session):
 
 def test_adicionar_e_listar_item(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -189,7 +184,7 @@ def test_adicionar_e_listar_item(client, db_session):
 
 def test_rejeita_material_duplicado_no_mesmo_emprestimo(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -218,7 +213,7 @@ def test_rejeita_material_duplicado_no_mesmo_emprestimo(client, db_session):
 
 def test_rejeita_material_duplicado_na_criacao_com_itens_aninhados(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     resposta = client.post(
         "/api/emprestimos",
@@ -242,7 +237,7 @@ def test_permite_reincluir_material_ja_devolvido_no_mesmo_emprestimo(client, db_
     # Um item "Devolvido" não bloqueia reincluir o mesmo material — o
     # empréstimo anterior daquele item já terminou.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -267,7 +262,7 @@ def test_permite_reincluir_material_ja_devolvido_no_mesmo_emprestimo(client, db_
 
 def test_rejeita_material_duplicado_ao_atualizar_item(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     outro_material = Material(
         descricao="Muleta", situacao="Disponível", id_local=deps["local_casa"].id, disponivel_emprestimo=True
     )
@@ -308,7 +303,7 @@ def test_rejeita_situacao_invalida_no_item(client, db_session):
     # Combo fechado no legado (`rgpSituacao`, untFrmManutencaoEmprestimo.dfm)
     # com só 3 valores reais — qualquer outro texto deve ser rejeitado.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -334,7 +329,7 @@ def test_atualizar_item_marcando_devolucao(client, db_session):
     # time (2026-09-28): com itens de prazos distintos no mesmo empréstimo, o
     # contrato de renovação não batia corretamente.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -374,7 +369,7 @@ def test_atualizar_item_marcando_devolucao(client, db_session):
 
 def test_data_devolucao_efetiva_e_limpa_se_situacao_deixa_de_ser_devolvido(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -414,7 +409,7 @@ def test_data_devolucao_efetiva_e_limpa_se_situacao_deixa_de_ser_devolvido(clien
 
 def test_item_de_outro_emprestimo_retorna_404(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -443,27 +438,27 @@ def test_item_de_outro_emprestimo_retorna_404(client, db_session):
     assert resposta.status_code == 404
 
 
-def test_buscar_emprestimo_inexistente(client, usuario_legado):
-    resposta = client.get("/api/emprestimos/999", headers=_auth_header(usuario_legado))
+def test_buscar_emprestimo_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/emprestimos/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def test_itens_de_emprestimo_inexistente(client, usuario_legado):
-    resposta = client.get("/api/emprestimos/999/itens", headers=_auth_header(usuario_legado))
+def test_itens_de_emprestimo_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/emprestimos/999/itens", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def test_historico_de_emprestimo_inexistente(client, usuario_legado):
-    resposta = client.get("/api/emprestimos/999/historico", headers=_auth_header(usuario_legado))
+def test_historico_de_emprestimo_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/emprestimos/999/historico", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
 def test_criar_emprestimo_registra_historico_de_inclusao(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -482,7 +477,7 @@ def test_criar_emprestimo_registra_historico_de_inclusao(client, db_session):
 
 def test_atualizar_observacao_por_acrescimo_registra_so_o_trecho_novo(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -516,7 +511,7 @@ def test_atualizar_observacao_por_acrescimo_registra_so_o_trecho_novo(client, db
 
 def test_atualizar_observacao_sem_prefixo_registra_de_para(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -548,7 +543,7 @@ def test_atualizar_observacao_sem_prefixo_registra_de_para(client, db_session):
 
 def test_atualizar_sem_mudar_observacao_nao_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -580,7 +575,7 @@ def test_atualizar_sem_mudar_observacao_nao_registra_historico(client, db_sessio
 
 def test_adicionar_item_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -609,7 +604,7 @@ def test_adicionar_item_registra_historico(client, db_session):
 
 def test_devolver_marca_emprestimo_itens_e_libera_material(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -654,7 +649,7 @@ def test_devolver_marca_emprestimo_itens_e_libera_material(client, db_session):
 
 def test_devolver_sem_data_usa_hoje(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -690,7 +685,7 @@ def test_devolver_emprestimo_sem_itens_mantem_pendente(client, db_session):
     # sempre "Pendente" (mesma regra de `AtualizarSituacaoEmprestimo`),
     # mesmo chamando `/devolver` num empréstimo vazio.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -710,7 +705,7 @@ def test_devolver_emprestimo_sem_itens_mantem_pendente(client, db_session):
 
 def test_devolver_nao_reativa_material_ja_inutilizado(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     deps["material"].situacao = "Inutilizado"
     db_session.commit()
 
@@ -747,7 +742,7 @@ def test_devolver_ignora_itens_ja_devolvidos(client, db_session):
     # mexer em nada (idempotente) — nem tocar em `data_devolucao_efetiva`
     # já gravada, nem gerar novo histórico de item.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -783,11 +778,11 @@ def test_devolver_ignora_itens_ja_devolvidos(client, db_session):
     assert not any(h["tipo"] == "Item alterado" for h in historico)
 
 
-def test_devolver_emprestimo_inexistente_retorna_404(client, usuario_legado):
+def test_devolver_emprestimo_inexistente_retorna_404(client, usuario_assistente):
     resposta = client.post(
         "/api/emprestimos/999/devolver",
         json={"id_usuario": 1},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 404
@@ -795,7 +790,7 @@ def test_devolver_emprestimo_inexistente_retorna_404(client, usuario_legado):
 
 def test_renovar_soma_dias_a_partir_da_data_devolucao_atual(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -832,7 +827,7 @@ def test_renovar_soma_dias_a_partir_da_data_devolucao_atual(client, db_session):
 
 def test_renovar_sem_data_devolucao_usa_hoje_como_base(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -854,7 +849,7 @@ def test_renovar_sem_data_devolucao_usa_hoje_como_base(client, db_session):
 
 def test_renovar_nao_reabre_item_ja_devolvido(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={
@@ -884,7 +879,7 @@ def test_renovar_nao_reabre_item_ja_devolvido(client, db_session):
 
 def test_renovar_dias_invalido_retorna_422(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -901,11 +896,11 @@ def test_renovar_dias_invalido_retorna_422(client, db_session):
     assert resposta.status_code == 422
 
 
-def test_renovar_emprestimo_inexistente_retorna_404(client, usuario_legado):
+def test_renovar_emprestimo_inexistente_retorna_404(client, usuario_assistente):
     resposta = client.post(
         "/api/emprestimos/999/renovar",
         json={"id_usuario": 1, "dias": 10},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 404
@@ -916,7 +911,7 @@ def test_situacao_cabecalho_ignora_valor_enviado_pelo_cliente(client, db_session
     # emprestimo.legacy.md) — mandar o campo no corpo não tem efeito, o
     # valor é sempre calculado a partir dos itens.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Devolvido"},
@@ -931,7 +926,7 @@ def test_situacao_cabecalho_prioriza_renovado_sobre_pendente_e_devolvido(client,
     # (untFrmManutencaoEmprestimo.pas): qualquer item Renovado vence sobre
     # Pendente, que por sua vez vence sobre Devolvido.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     outro_material = Material(
         descricao="Muleta", situacao="Disponível", id_local=deps["local_casa"].id, disponivel_emprestimo=True
     )
@@ -989,7 +984,7 @@ def test_situacao_cabecalho_prioriza_renovado_sobre_pendente_e_devolvido(client,
 
 def test_atualizar_item_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     resposta = client.post(
         "/api/emprestimos",
         json={"id_pessoa": deps["pessoa"].id, "id_usuario": deps["usuario"].id, "situacao": "Pendente"},
@@ -1035,7 +1030,7 @@ def test_alertas_vencimento_lista_itens_dentro_do_horizonte(client, db_session):
     from datetime import timedelta
 
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     vence_em_5_dias = (date.today() + timedelta(days=5)).isoformat()
     resposta = client.post(
@@ -1075,7 +1070,7 @@ def test_alertas_vencimento_inclui_vencidos_com_dias_negativos(client, db_sessio
     from datetime import timedelta
 
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     venceu_ha_3_dias = (date.today() - timedelta(days=3)).isoformat()
     resposta = client.post(
@@ -1116,7 +1111,7 @@ def test_alertas_vencimento_ignora_itens_devolvidos_e_fora_do_horizonte(client, 
     from datetime import timedelta
 
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     longe = (date.today() + timedelta(days=30)).isoformat()
     resposta = client.post(
@@ -1180,7 +1175,7 @@ def test_alertas_vencimento_ignora_itens_devolvidos_e_fora_do_horizonte(client, 
 
 def _criar_emprestimo_com_dois_itens(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     segundo = Material(
         descricao="Bengala", situacao="Disponível", id_local=deps["local_casa"].id, disponivel_emprestimo=True
     )

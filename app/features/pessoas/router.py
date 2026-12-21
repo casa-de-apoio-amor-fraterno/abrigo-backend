@@ -3,7 +3,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.features.auth.dependencies import usuario_atual
+from app.features.auth.dependencies import ASSISTENTE_SOCIAL, UsuarioLogado, usuario_atual
 from app.features.pessoas import service
 from app.features.pessoas.schemas import (
     PessoaContatoCreate,
@@ -14,7 +14,6 @@ from app.features.pessoas.schemas import (
     PessoaResumoResponse,
     PessoaUpdate,
 )
-from app.features.usuarios.models import Usuario
 
 router = APIRouter()
 
@@ -38,7 +37,7 @@ def buscar(pessoa_id: int, db: Session = Depends(get_db)) -> PessoaResponse:
 @router.post("", response_model=PessoaResponse, status_code=201, dependencies=[Depends(usuario_atual)])
 def criar(
     dados: PessoaCreate,
-    usuario: Usuario = Depends(usuario_atual),
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> PessoaResponse:
     # Exige login: o auto-cadastro público de verdade é
@@ -47,7 +46,7 @@ def criar(
     # app/features/solicitacoes_cadastro/router.py). Esta rota criava
     # `Pessoa` diretamente sem exigir login, o que contornava por completo
     # aquele fluxo de aprovação.
-    if dados.composicao_familiar and usuario.perfil != "Assistente Social":
+    if dados.composicao_familiar and usuario.perfil != ASSISTENTE_SOCIAL:
         raise HTTPException(status_code=403, detail="Acesso restrito a este perfil")
     return PessoaResponse.model_validate(service.criar(db, dados))
 

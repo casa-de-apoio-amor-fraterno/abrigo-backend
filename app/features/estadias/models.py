@@ -2,9 +2,10 @@ import enum
 from datetime import datetime
 
 from sqlalchemy import DateTime, Enum, ForeignKey, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.features.usuarios.models import Usuario
 
 
 class TipoPessoaEstadia(str, enum.Enum):
@@ -106,6 +107,12 @@ class Estadia(Base):
     observacao: Mapped[str | None] = mapped_column(Text, nullable=True)
     ativo: Mapped[bool | None] = mapped_column(nullable=True, default=True)
 
+    usuario: Mapped[Usuario] = relationship(viewonly=True)
+
+    @property
+    def nome_usuario(self) -> str:
+        return self.usuario.nome_exibido
+
 
 class EstadiaAcompanhante(Base):
     """Mapeia a tabela `estadia_acompanhante` — pessoas que acompanham a
@@ -159,3 +166,9 @@ class EstadiaHistorico(Base):
     tipo: Mapped[str] = mapped_column(String(20))
     observacao: Mapped[str] = mapped_column(Text)
     data_cadastro: Mapped[datetime] = mapped_column(DateTime)
+
+    usuario: Mapped[Usuario] = relationship(viewonly=True)
+
+    @property
+    def nome_usuario(self) -> str:
+        return self.usuario.nome_exibido
