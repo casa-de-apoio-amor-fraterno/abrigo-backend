@@ -1,7 +1,11 @@
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic_core import PydanticCustomError
+
+from app.shared.cpf import cpf_valido, so_digitos
+from app.shared.email import EmailOpcional
 
 # Situação de empréstimo/item: combo fechado no legado (constantes de
 # `CasaApoio.Material.Constants.pas`, reaproveitadas por Emprestimo apesar
@@ -19,7 +23,44 @@ from pydantic import BaseModel, ConfigDict, Field
 SituacaoEmprestimo = Literal["Pendente", "Renovado", "Devolvido"]
 
 
+# Filtro por prazo na consulta; só conta o que ainda não foi devolvido.
+VencimentoEmprestimo = Literal["proximo", "vencido"]
+
+
+class ResponsavelResponse(BaseModel):
+    nome: str
+    cpf: str
+    telefone: str | None = None
+    endereco: str | None = None
+    parentesco: str | None = None
+
+
+class Responsavel(BaseModel):
+    """Quem retira e assina no lugar de quem usa o material. O CPF é
+    obrigatório: vai no contrato e confirma a identidade na assinatura por link."""
+
+    nome: str = Field(min_length=3, max_length=100)
+    cpf: str
+    telefone: str | None = Field(default=None, max_length=60)
+    endereco: str | None = Field(default=None, max_length=150)
+    parentesco: str | None = Field(default=None, max_length=40)
+
+    @field_validator("nome", "telefone", "endereco", "parentesco", mode="before")
+    @classmethod
+    def _limpar(cls, valor: object) -> object:
+        return (" ".join(valor.split()) or None) if isinstance(valor, str) else valor
+
+    @field_validator("cpf")
+    @classmethod
+    def _conferir_cpf(cls, valor: str) -> str:
+        cpf = so_digitos(valor)
+        if not cpf_valido(cpf):
+            raise PydanticCustomError("cpf", "O CPF do responsável é inválido.")
+        return cpf
+
+
 class EmprestimoBase(BaseModel):
+    # Quem usa o material. Quem assina pode ser outra pessoa: ver `responsavel`.
     id_pessoa: int
     id_usuario: int
     numero_contrato: str | None = None
@@ -30,6 +71,12 @@ class EmprestimoBase(BaseModel):
     # backend (ver `EmprestimoResponse.data_devolucao_efetiva`).
     data_emprestimo: date | None = None
     data_devolucao: date | None = None
+
+
+class EmprestimoEntrada(EmprestimoBase):
+    # Vazio: quem usa é quem assina. Na alteração, campo que não veio não muda.
+    responsavel: Responsavel | None = None
+    email_assinante: EmailOpcional = None
 
 
 class EmprestimoItemBase(BaseModel):
@@ -61,7 +108,7 @@ class EmprestimoItemResponse(EmprestimoItemBase):
     numero_patrimonio_material: str | None
 
 
-class EmprestimoCreate(EmprestimoBase):
+class EmprestimoCreate(EmprestimoEntrada):
     # Itens aninhados: o empréstimo ainda não existe pra usar o sub-recurso
     # próprio (POST /emprestimos/{id}/itens), então o front manda os itens
     # junto na criação e o service grava tudo numa transação só (mesmo
@@ -69,7 +116,7 @@ class EmprestimoCreate(EmprestimoBase):
     itens: list[EmprestimoItemCreate] = []
 
 
-class EmprestimoUpdate(EmprestimoBase):
+class EmprestimoUpdate(EmprestimoEntrada):
     pass
 
 
@@ -109,7 +156,11 @@ class EmprestimoResumoResponse(BaseModel):
     id_pessoa: int
     situacao: SituacaoEmprestimo
     numero_contrato: str | None
+    data_emprestimo: date | None
     data_devolucao: date | None
+    # Anexado pelo service, junto com os itens.
+    nome_pessoa: str
+    responsavel_nome: str | None
     itens: list[EmprestimoItemResumoResponse] = Field(default_factory=list)
 
 
@@ -119,6 +170,8 @@ class EmprestimoResponse(EmprestimoBase):
     id: int
     situacao: SituacaoEmprestimo
     ativo: bool
+    responsavel: ResponsavelResponse | None
+    email_assinante: str | None
     # Gravada automaticamente pelo backend quando `situacao` (calculada a
     # partir dos itens) vira "Devolvido" — não é aceita como input do
     # cliente, ao contrário de `data_devolucao` (prevista, na base).
@@ -150,6 +203,8 @@ class EmprestimoContratoCreate(BaseModel):
     # `app/shared/imagem.decodificar_base64_imagem`.
     assinatura_png_base64: str = Field(min_length=1)
     tipo: TipoContrato = "Comodato"
+    # Se não vier, vale o e-mail que já está no empréstimo.
+    email: EmailOpcional = None
 
 
 class EmprestimoContratoResponse(BaseModel):
@@ -160,6 +215,17 @@ class EmprestimoContratoResponse(BaseModel):
     id_usuario: int
     tipo: TipoContrato
     data_assinatura: datetime
+    envio_assinante: str | None
+    envio_diretoria: str | None
+
+
+class SituacaoEnvioEmailResponse(BaseModel):
+    configurado: bool
+    tem_diretoria: bool
+
+
+class ReenviarContratoRequest(BaseModel):
+    destino: Literal["assinante", "diretoria"]
 
 
 class AlertaVencimentoEmprestimo(BaseModel):
@@ -173,6 +239,9 @@ class AlertaVencimentoEmprestimo(BaseModel):
     id_pessoa: int
     nome_pessoa: str
     telefone_pessoa: str | None
+    # Quem assinou, quando não é quem usa.
+    responsavel_nome: str | None
+    responsavel_telefone: str | None
     descricao_material: str
     numero_patrimonio_material: str | None
     data_devolucao: date
@@ -208,7 +277,12 @@ class AssinaturaPublicaCpf(BaseModel):
     cpf_final: str = Field(pattern=r"^\d{4}$")
 
 
-class AssinaturaPublicaAssinar(AssinaturaPublicaCpf):
+class AssinaturaPublicaPrevia(AssinaturaPublicaCpf):
+    # Se não vier, vale o e-mail que já está no empréstimo.
+    email: EmailOpcional = None
+
+
+class AssinaturaPublicaAssinar(AssinaturaPublicaPrevia):
     assinatura_png_base64: str = Field(min_length=1)
 
 
@@ -218,7 +292,11 @@ class AssinaturaPublicaItem(BaseModel):
 
 
 class AssinaturaPublicaResumo(BaseModel):
+    # Quem assina. `nome_beneficiario` só vem quando o material é para outra pessoa.
     nome_pessoa: str
+    nome_beneficiario: str | None
+    email: str | None
+    envio_email: bool
     numero_contrato: str | None
     itens: list[AssinaturaPublicaItem]
     data_inicio: date

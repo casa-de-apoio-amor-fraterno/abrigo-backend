@@ -2,7 +2,13 @@ from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
 
+from app.features.pessoas.schemas import PessoaContatoCreate
 from app.features.solicitacoes_cadastro.models import SituacaoSolicitacaoCadastro
+
+
+class SolicitacaoAprovar(BaseModel):
+    # Só é preciso quando a solicitação (antiga) não tem telefone.
+    contato: PessoaContatoCreate | None = None
 
 
 class SolicitacaoCadastroResumoResponse(BaseModel):

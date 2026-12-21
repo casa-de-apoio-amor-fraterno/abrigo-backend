@@ -280,6 +280,7 @@ def gerar_pdf_emprestimos(
             [
                 pessoa.nome if pessoa else "-",
                 (pessoa.telefone_principal if pessoa else None) or "-",
+                _responsavel(emprestimo),
                 materiais.get(item.id_material, "-"),
                 emprestimo.numero_contrato or "-",
                 emprestimo.data_emprestimo.strftime("%d/%m/%Y") if emprestimo.data_emprestimo else "-",
@@ -294,9 +295,18 @@ def gerar_pdf_emprestimos(
         f"({_ROTULO_SITUACAO_EMPRESTIMO[situacao]})\n{_gerado_em()}"
     )
     pdf.tabela_relatorio(
-        ["Beneficiário", "Telefone", "Item", "Nº Contrato", "Data empréstimo", "Data devolução", "Situação"],
+        [
+            "Beneficiário",
+            "Telefone",
+            "Responsável",
+            "Item",
+            "Nº Contrato",
+            "Data empréstimo",
+            "Data devolução",
+            "Situação",
+        ],
         linhas,
-        larguras=[22, 15, 20, 10, 12, 12, 9],
+        larguras=[19, 12, 19, 16, 9, 9, 9, 8],
     )
     total_emprestimos = len({item.id_emprestimo for item in itens_no_periodo})
     pdf.totais(
@@ -306,6 +316,14 @@ def gerar_pdf_emprestimos(
         ]
     )
     return pdf.gerar_bytes()
+
+
+def _responsavel(emprestimo: Emprestimo) -> str:
+    """Quem retirou e assinou, com o telefone; "-" quando é a própria pessoa."""
+    if not emprestimo.responsavel_nome:
+        return "-"
+    telefone = emprestimo.responsavel_telefone
+    return f"{emprestimo.responsavel_nome} - {telefone}" if telefone else emprestimo.responsavel_nome
 
 
 class MaterialNaoEncontrado(Exception):
@@ -337,6 +355,7 @@ def gerar_pdf_historico_material(db: Session, id_material: int) -> bytes:
             emprestimo.data_emprestimo.strftime("%d/%m/%Y") if emprestimo.data_emprestimo else "-",
             pessoa.nome if pessoa else "-",
             (pessoa.telefone_principal if pessoa else None) or "-",
+            _responsavel(emprestimo),
             emprestimo.numero_contrato or "-",
             emprestimo.data_devolucao.strftime("%d/%m/%Y") if emprestimo.data_devolucao else "-",
             emprestimo.data_devolucao_efetiva.strftime("%d/%m/%Y") if emprestimo.data_devolucao_efetiva else "-",
@@ -351,9 +370,18 @@ def gerar_pdf_historico_material(db: Session, id_material: int) -> bytes:
     pdf = DocumentoPDF(rodape=_RODAPE, orientation="L")
     pdf.titulo_documento(f"RELATÓRIO DE PESSOAS ATENDIDAS POR ITEM - {identificacao}\n{_gerado_em()}")
     pdf.tabela_relatorio(
-        ["Data empréstimo", "Beneficiário", "Telefone", "Nº Contrato", "Devolução prevista", "Devolvido em", "Situação"],
+        [
+            "Data empréstimo",
+            "Beneficiário",
+            "Telefone",
+            "Responsável",
+            "Nº Contrato",
+            "Devolução prevista",
+            "Devolvido em",
+            "Situação",
+        ],
         linhas,
-        larguras=[12, 28, 15, 10, 12, 12, 11],
+        larguras=[10, 21, 12, 21, 9, 10, 9, 9],
     )
     pdf.totais(
         [

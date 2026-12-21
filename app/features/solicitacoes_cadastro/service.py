@@ -1,28 +1,52 @@
-from datetime import UTC, date, datetime
+import re
+from datetime import UTC, date, datetime, time, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.features.pessoas.models import Pessoa, PessoaContato
+from app.features.pessoas.models import TAMANHO_NUMERO_CONTATO, Pessoa, PessoaContato
+from app.features.pessoas.schemas import PessoaContatoCreate
 from app.features.pessoas.service import (
     TAMANHO_MAXIMO_FOTO_BYTES,
     TIPOS_FOTO_PERMITIDOS,
+    ContatoObrigatorio,
     FotoInvalida,
+    digitos_da_busca,
+    somente_digitos,
 )
 from app.features.solicitacoes_cadastro.models import (
     SituacaoSolicitacaoCadastro,
     SolicitacaoCadastroPaciente,
 )
+from app.shared.cpf import sem_pontuacao
+
+# Horário de Brasília, fixo desde o fim do horário de verão (2019).
+FUSO_LOCAL = timezone(timedelta(hours=-3))
 
 
 class SolicitacaoJaAnalisada(Exception):
     pass
 
 
+class CpfInvalido(Exception):
+    pass
+
+
+class TelefoneInvalido(Exception):
+    pass
+
+
+def _inicio_do_dia_utc(dia: date) -> datetime:
+    """Meia-noite local em UTC sem fuso, como `data_solicitacao` é gravada."""
+    return datetime.combine(dia, time.min, FUSO_LOCAL).astimezone(UTC).replace(tzinfo=None)
+
+
 def listar(
     db: Session,
     situacao: SituacaoSolicitacaoCadastro | None = None,
     busca: str | None = None,
+    solicitacao_inicio: date | None = None,
+    solicitacao_fim: date | None = None,
     skip: int = 0,
     take: int = 50,
 ) -> tuple[list[SolicitacaoCadastroPaciente], int]:
@@ -31,13 +55,34 @@ def listar(
         consulta = consulta.where(SolicitacaoCadastroPaciente.situacao == situacao)
     if busca:
         termo = f"%{busca}%"
+        condicoes = [
+            SolicitacaoCadastroPaciente.nome.ilike(termo),
+            SolicitacaoCadastroPaciente.cpf.ilike(termo),
+        ]
+        if digitos := digitos_da_busca(busca):
+            condicoes += [
+                somente_digitos(coluna).like(f"%{digitos}%")
+                for coluna in (
+                    SolicitacaoCadastroPaciente.cpf,
+                    SolicitacaoCadastroPaciente.telefone,
+                )
+            ]
+        consulta = consulta.where(or_(*condicoes))
+    if solicitacao_inicio is not None:
         consulta = consulta.where(
-            SolicitacaoCadastroPaciente.nome.ilike(termo) | SolicitacaoCadastroPaciente.cpf.ilike(termo)
+            SolicitacaoCadastroPaciente.data_solicitacao >= _inicio_do_dia_utc(solicitacao_inicio)
+        )
+    if solicitacao_fim is not None:
+        consulta = consulta.where(
+            SolicitacaoCadastroPaciente.data_solicitacao
+            < _inicio_do_dia_utc(solicitacao_fim) + timedelta(days=1)
         )
 
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
     itens = db.scalars(
-        consulta.order_by(SolicitacaoCadastroPaciente.data_solicitacao.desc()).offset(skip).limit(take)
+        consulta.order_by(SolicitacaoCadastroPaciente.data_solicitacao.desc())
+        .offset(skip)
+        .limit(take)
     ).all()
     return list(itens), total
 
@@ -55,6 +100,15 @@ def criar(
     foto_conteudo: bytes | None,
     foto_content_type: str | None,
 ) -> SolicitacaoCadastroPaciente:
+    # O telefone vira o primeiro contato da pessoa na aprovação.
+    telefone = (telefone or "").strip()
+    if not telefone:
+        raise TelefoneInvalido("Informe um telefone para contato.")
+    if len(telefone) > TAMANHO_NUMERO_CONTATO:
+        raise TelefoneInvalido(f"O telefone pode ter até {TAMANHO_NUMERO_CONTATO} caracteres.")
+    cpf = sem_pontuacao(cpf)
+    if cpf and not re.fullmatch(r"[0-9]{11}", cpf):
+        raise CpfInvalido("O CPF tem 11 números. Confira o que foi digitado.")
     if foto_conteudo is not None:
         if foto_content_type not in TIPOS_FOTO_PERMITIDOS:
             raise FotoInvalida("Formato de imagem não suportado — envie JPEG, PNG ou WebP.")
@@ -80,10 +134,22 @@ def criar(
 
 
 def aprovar(
-    db: Session, solicitacao: SolicitacaoCadastroPaciente, id_usuario: int
+    db: Session,
+    solicitacao: SolicitacaoCadastroPaciente,
+    id_usuario: int,
+    contato: PessoaContatoCreate | None = None,
 ) -> SolicitacaoCadastroPaciente:
     if solicitacao.situacao != SituacaoSolicitacaoCadastro.PENDENTE:
         raise SolicitacaoJaAnalisada("Esta solicitação já foi analisada.")
+
+    # Solicitações antigas podem não ter telefone: aí quem aprova informa.
+    telefone = (solicitacao.telefone or "").strip()
+    if telefone:
+        primeiro_contato = PessoaContato(numero=telefone, principal=True)
+    elif contato is not None:
+        primeiro_contato = PessoaContato(**{**contato.model_dump(), "principal": True})
+    else:
+        raise ContatoObrigatorio("Esta solicitação não tem telefone. Informe um contato.")
 
     pessoa = Pessoa(
         nome=solicitacao.nome,
@@ -92,9 +158,8 @@ def aprovar(
         data_cadastro=date.today(),
         foto=solicitacao.foto,
         foto_content_type=solicitacao.foto_content_type,
+        contatos=[primeiro_contato],
     )
-    if solicitacao.telefone:
-        pessoa.contatos = [PessoaContato(numero=solicitacao.telefone, principal=True)]
     db.add(pessoa)
     db.flush()  # gera pessoa.id sem fechar a transação, pra usar como FK abaixo
 

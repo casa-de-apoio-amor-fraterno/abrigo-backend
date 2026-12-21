@@ -20,6 +20,7 @@ from app.features.hospitais.router import router as hospitais_router
 from app.features.materiais.router import router as materiais_router
 from app.features.materiais_locais.router import router as materiais_locais_router
 from app.features.municipios.router import router as municipios_router
+from app.features.parametros.router import router as parametros_router
 from app.features.pessoas.router import router as pessoas_router
 from app.features.quartos.router import router as quartos_router
 from app.features.relatorios.router import router as relatorios_router
@@ -67,6 +68,7 @@ app.include_router(emprestimos_router, prefix="/api/emprestimos", tags=["emprest
 app.include_router(
     assinatura_publica_router, prefix="/api/assinatura", tags=["assinatura-publica (sem login)"]
 )
+app.include_router(parametros_router, prefix="/api/parametros", tags=["parametros"])
 app.include_router(relatorios_router, prefix="/api/relatorios", tags=["relatorios"])
 app.include_router(
     solicitacoes_cadastro_router,

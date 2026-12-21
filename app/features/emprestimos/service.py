@@ -1,6 +1,8 @@
+import re
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.features.emprestimos.models import (
@@ -8,6 +10,7 @@ from app.features.emprestimos.models import (
     EmprestimoContrato,
     EmprestimoHistorico,
     EmprestimoItem,
+    EmprestimoLinkAssinatura,
 )
 from app.features.emprestimos.schemas import (
     EmprestimoCreate,
@@ -18,9 +21,76 @@ from app.features.emprestimos.schemas import (
 from app.features.materiais.models import Material
 from app.features.materiais_locais.models import MaterialLocal
 from app.features.pessoas.models import Pessoa
+from app.features.pessoas.service import digitos_da_busca, somente_digitos
 from app.features.usuarios.models import Usuario
 from app.shared.imagem import Base64Invalido, decodificar_base64_imagem
 from app.shared.pdf import DocumentoPDF
+
+
+class Manter:
+    """Campo que não veio no pedido, diferente de campo enviado vazio."""
+
+
+MANTER = Manter()
+
+
+@dataclass(frozen=True)
+class Assinante:
+    """Quem retira o material e assina: o responsável do empréstimo ou, sem
+    ele, a própria pessoa que usa o material."""
+
+    nome: str
+    cpf: str | None
+    telefone: str | None
+    endereco: str | None
+    email: str | None
+    parentesco: str | None = None
+    # Nome de quem usa o material, só quando é outra pessoa.
+    beneficiario: str | None = None
+
+
+def quem_assina(
+    db: Session, emprestimo: Emprestimo, email: str | None | Manter = MANTER
+) -> Assinante:
+    pessoa = db.get(Pessoa, emprestimo.id_pessoa)
+    if pessoa is None:
+        raise ContratoDadosIncompletos("Pessoa do empréstimo não encontrada.")
+    if isinstance(email, Manter):
+        email = emprestimo.email_assinante
+    if emprestimo.responsavel is not None:
+        return Assinante(**emprestimo.responsavel, email=email, beneficiario=pessoa.nome)
+    return Assinante(
+        nome=pessoa.nome,
+        cpf=pessoa.cpf,
+        telefone=pessoa.telefone_principal,
+        endereco=pessoa.endereco,
+        email=email,
+    )
+
+
+def travar(db: Session, emprestimo_id: int) -> None:
+    """Segura o empréstimo até o próximo commit. Quem assina e o contrato são
+    conferidos e gravados um pedido por vez."""
+    db.scalar(
+        select(Emprestimo)
+        .where(Emprestimo.id == emprestimo_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def revogar_links_ativos(db: Session, emprestimo_id: int) -> bool:
+    """Não faz commit. Devolve se havia algum link para cancelar."""
+    resultado = db.execute(
+        update(EmprestimoLinkAssinatura)
+        .where(
+            EmprestimoLinkAssinatura.id_emprestimo == emprestimo_id,
+            EmprestimoLinkAssinatura.usado_em.is_(None),
+            EmprestimoLinkAssinatura.revogado.is_(False),
+        )
+        .values(revogado=True)
+    )
+    return resultado.rowcount > 0
 
 
 def _registrar_historico(
@@ -157,6 +227,10 @@ def listar(
     id_pessoa: int | None = None,
     situacao: str | None = None,
     busca: str | None = None,
+    responsavel: str | None = None,
+    vencimento: str | None = None,
+    data_emprestimo_inicio: date | None = None,
+    data_emprestimo_fim: date | None = None,
     data_devolucao_inicio: date | None = None,
     data_devolucao_fim: date | None = None,
     skip: int = 0,
@@ -180,8 +254,34 @@ def listar(
             .where(or_(Material.descricao.ilike(termo), Material.numero_patrimonio.ilike(termo)))
         )
         consulta = consulta.join(Pessoa, Pessoa.id == Emprestimo.id_pessoa).where(
-            or_(Pessoa.nome.ilike(termo), Emprestimo.id.in_(ids_por_material))
+            or_(
+                Pessoa.nome.ilike(termo),
+                Emprestimo.responsavel_nome.ilike(termo),
+                Emprestimo.id.in_(ids_por_material),
+            )
         )
+    if responsavel:
+        # Pesquisa geral: só quem assina, pelos mesmos dados que acham pessoas.
+        condicoes = [Emprestimo.responsavel_nome.ilike(f"%{responsavel}%")]
+        if digitos := digitos_da_busca(responsavel):
+            condicoes += [
+                somente_digitos(coluna).like(f"%{digitos}%")
+                for coluna in (Emprestimo.responsavel_cpf, Emprestimo.responsavel_telefone)
+            ]
+        consulta = consulta.where(or_(*condicoes))
+    if vencimento is not None:
+        # Mesmo horizonte dos avisos da tela Início.
+        hoje = date.today()
+        consulta = consulta.where(Emprestimo.situacao != "Devolvido")
+        if vencimento == "vencido":
+            consulta = consulta.where(Emprestimo.data_devolucao < hoje)
+        else:
+            limite = hoje + timedelta(days=DIAS_HORIZONTE_ALERTA_VENCIMENTO)
+            consulta = consulta.where(Emprestimo.data_devolucao.between(hoje, limite))
+    if data_emprestimo_inicio is not None:
+        consulta = consulta.where(Emprestimo.data_emprestimo >= data_emprestimo_inicio)
+    if data_emprestimo_fim is not None:
+        consulta = consulta.where(Emprestimo.data_emprestimo <= data_emprestimo_fim)
     if data_devolucao_inicio is not None:
         consulta = consulta.where(Emprestimo.data_devolucao >= data_devolucao_inicio)
     if data_devolucao_fim is not None:
@@ -192,10 +292,10 @@ def listar(
     return list(itens), total
 
 
-def anexar_itens_resumo(db: Session, emprestimos: list[Emprestimo]) -> list[Emprestimo]:
+def anexar_resumo(db: Session, emprestimos: list[Emprestimo]) -> list[Emprestimo]:
     """Anexa `itens` (atributo transiente, com material/patrimônio já
-    resolvidos) a cada empréstimo da listagem — uma consulta só pra todos,
-    sem N+1."""
+    resolvidos) e `nome_pessoa` a cada empréstimo da listagem — uma consulta
+    só pra todos, sem N+1."""
     if not emprestimos:
         return emprestimos
     itens = list(
@@ -206,11 +306,19 @@ def anexar_itens_resumo(db: Session, emprestimos: list[Emprestimo]) -> list[Empr
         )
     )
     _anexar_material(db, itens)
+    nomes = dict(
+        db.execute(
+            select(Pessoa.id, Pessoa.nome).where(Pessoa.id.in_({e.id_pessoa for e in emprestimos}))
+        ).all()
+    )
     por_emprestimo: dict[int, list[EmprestimoItem]] = {}
     for item in itens:
         por_emprestimo.setdefault(item.id_emprestimo, []).append(item)
     for emprestimo in emprestimos:
         emprestimo.itens = por_emprestimo.get(emprestimo.id, [])  # type: ignore[attr-defined]
+        emprestimo.nome_pessoa = nomes.get(  # type: ignore[attr-defined]
+            emprestimo.id_pessoa, f"Pessoa #{emprestimo.id_pessoa}"
+        )
     return emprestimos
 
 
@@ -252,6 +360,8 @@ def listar_alertas_vencimento(
             "id_pessoa": pessoa.id,
             "nome_pessoa": pessoa.nome,
             "telefone_pessoa": pessoa.telefone_principal,
+            "responsavel_nome": emprestimo.responsavel_nome,
+            "responsavel_telefone": emprestimo.responsavel_telefone,
             "descricao_material": material.descricao,
             "numero_patrimonio_material": material.numero_patrimonio,
             "data_devolucao": emprestimo.data_devolucao,
@@ -299,15 +409,62 @@ def criar(db: Session, dados: EmprestimoCreate, id_usuario: int) -> Emprestimo:
     return emprestimo
 
 
+class ResponsavelJaAssinou(Exception):
+    pass
+
+
+def _identidade_assinante(emprestimo: Emprestimo) -> tuple:
+    return (emprestimo.id_pessoa, emprestimo.responsavel_nome, emprestimo.responsavel_cpf)
+
+
 def atualizar(
     db: Session, emprestimo: Emprestimo, dados: EmprestimoUpdate, id_usuario: int
 ) -> Emprestimo:
+    travar(db, emprestimo.id)
     observacao_anterior = emprestimo.observacao or ""
+    assinante_anterior = _identidade_assinante(emprestimo)
 
-    for campo, valor in dados.model_dump().items():
+    campos = dados.model_dump()
+    # Uma tela aberta antes desta versão não manda estes campos: não apaga.
+    for campo in {"responsavel", "email_assinante"} - dados.model_fields_set:
+        del campos[campo]
+
+    for campo, valor in campos.items():
         setattr(emprestimo, campo, valor)
+
+    assinante_atual = _identidade_assinante(emprestimo)
+    if (
+        assinante_atual[1:] != assinante_anterior[1:]
+        and _buscar_contrato_original(db, emprestimo.id) is not None
+    ):
+        # O termo de renovação é um aditivo: tem de ser da mesma parte.
+        db.rollback()
+        raise ResponsavelJaAssinou(
+            "O contrato já foi assinado, então o nome e o CPF de quem assina não mudam mais. "
+            "Para trocar o responsável, finalize este empréstimo e faça outro."
+        )
+    # O link foi entregue a quem ia assinar antes: não pode valer para outro CPF.
+    link_cancelado = assinante_atual != assinante_anterior and revogar_links_ativos(
+        db, emprestimo.id
+    )
     db.commit()
     db.refresh(emprestimo)
+
+    if assinante_atual[1:] != assinante_anterior[1:]:
+        texto = (
+            f"Responsável pela retirada e assinatura: {emprestimo.responsavel_nome}."
+            if emprestimo.responsavel_nome
+            else "Sem responsável: quem usa o material é quem assina."
+        )
+        _registrar_historico(db, emprestimo.id, id_usuario, "Alteração", texto)
+    if link_cancelado:
+        _registrar_historico(
+            db,
+            emprestimo.id,
+            id_usuario,
+            "Link de assinatura",
+            "Link de assinatura cancelado porque quem assina mudou.",
+        )
 
     observacao_nova = emprestimo.observacao or ""
     if observacao_nova != observacao_anterior:
@@ -578,15 +735,15 @@ _TEXTO_PARTES = (
     "Amor Fraterno, com sede na cidade de Porto União, Estado de Santa Catarina, à Rua Dom "
     "Pedro II, nº 140, Cidade Nova, inscrita no CNPJ sob o nº 10.201.460/0001-31, neste ato "
     "representada por sua Presidente Laurete Dub Pinto Conte, doravante denominada simplesmente "
-    "COMODANTE, e, de outro, **Responsável: {nome} CPF: {cpf} Endereço {endereco} Telefone "
-    "{telefone}** Doravante denominado simplesmente de COMODATÁRIO, tem entre si como justo e "
+    "COMODANTE, e, de outro, **Responsável: {nome}{parentesco} CPF: {cpf} Endereço {endereco} "
+    "Telefone {telefone}{email}** Doravante denominado simplesmente de COMODATÁRIO, tem entre si como justo e "
     "acordado o que segue que se obrigam a cumprir por si e seus sucessores."
 )
 
 _CLAUSULA_1 = (
     "1. A Casa de Apoio Amor Fraterno (CAAF), na qualidade de legítima proprietária **de "
     "{itens}**, empresta ao comodatário gratuitamente, a título de comodato, em perfeito "
-    "funcionamento, por meio do Projeto Empréstimo Solidário."
+    "funcionamento, por meio do Projeto Empréstimo Solidário{beneficiario}."
 )
 
 _CLAUSULA_2 = (
@@ -694,6 +851,12 @@ _MESES_PT = {
 }
 
 
+def _md(texto: str | None) -> str:
+    """Texto digitado dentro de parágrafo com markdown: `ana__silva` não pode
+    virar sublinhado nem perder caracteres."""
+    return re.sub(r"(\*\*|__|--|~~)", r"\\\1", texto) if texto else "-"
+
+
 def _data_por_extenso(data: date) -> str:
     return f"{data.day} de {_MESES_PT[data.month]} de {data.year}"
 
@@ -723,10 +886,9 @@ def _prazo_vigencia_contrato(emprestimo: Emprestimo) -> tuple[date, date, int]:
 def _gerar_pdf_contrato(
     db: Session,
     emprestimo: Emprestimo,
-    pessoa: Pessoa,
-    usuario: Usuario,
+    assinante: Assinante,
     itens: list[EmprestimoItem],
-    assinatura_png: bytes,
+    assinatura_png: bytes | None,
 ) -> bytes:
     identificador = emprestimo.numero_contrato or f"#{emprestimo.id}"
     inicio, termino, dias = _prazo_vigencia_contrato(emprestimo)
@@ -734,18 +896,34 @@ def _gerar_pdf_contrato(
     pdf = DocumentoPDF(rodape=_RODAPE_CONTRATO)
     pdf.titulo_documento(f"CONTRATO DE COMODATO DE BEM MÓVEL EMPRÉSTIMO SOLIDÁRIO\n{identificador}")
 
-    pdf.paragrafo(f"IDENTIFICAÇÃO DO(A) BENEFICIÁRIO: **{pessoa.nome}**.")
+    pdf.paragrafo(f"IDENTIFICAÇÃO DO(A) BENEFICIÁRIO: **{_md(assinante.beneficiario or assinante.nome)}**.")
     pdf.paragrafo(_TEXTO_INSTITUCIONAL)
+    parentesco = (
+        f" (vínculo com o(a) beneficiário(a): {_md(assinante.parentesco)})"
+        if assinante.parentesco
+        else ""
+    )
     pdf.paragrafo(
         _TEXTO_PARTES.format(
-            nome=pessoa.nome,
-            cpf=pessoa.cpf or "-",
-            endereco=pessoa.endereco or "-",
-            telefone=pessoa.telefone_principal or "-",
+            nome=_md(assinante.nome),
+            parentesco=parentesco,
+            cpf=_md(assinante.cpf),
+            endereco=_md(assinante.endereco),
+            telefone=_md(assinante.telefone),
+            email=f" E-mail {_md(assinante.email)}" if assinante.email else "",
         )
     )
 
-    pdf.paragrafo(_CLAUSULA_1.format(itens=_texto_itens_contrato(db, itens)))
+    pdf.paragrafo(
+        _CLAUSULA_1.format(
+            itens=_texto_itens_contrato(db, itens),
+            beneficiario=(
+                f", para uso do(a) beneficiário(a) **{_md(assinante.beneficiario)}**"
+                if assinante.beneficiario
+                else ""
+            ),
+        )
+    )
     pdf.paragrafo(
         _CLAUSULA_2.format(
             dias=dias, inicio=inicio.strftime("%d/%m/%Y"), termino=termino.strftime("%d/%m/%Y")
@@ -769,7 +947,7 @@ def _gerar_pdf_contrato(
     pdf.paragrafo(_TEXTO_DECLARACAO)
     pdf.paragrafo(f"Porto União, {_data_por_extenso(date.today())}.")
 
-    pdf.campo_assinatura(f"{pessoa.nome} - Responsável pelo Empréstimo", imagem_assinatura=assinatura_png)
+    pdf.campo_assinatura(f"{assinante.nome} - Responsável pelo Empréstimo", imagem_assinatura=assinatura_png)
     pdf.assinaturas_lado_a_lado(
         [("Laurete Dub Pinto Conte", "Presidente"), ("Cinthia Keiser", "Gerente Geral")]
     )
@@ -788,7 +966,7 @@ _TITULO_TERMO_RENOVACAO = "TERMO ADITIVO DE RENOVAÇÃO DE PRAZO — EMPRÉSTIMO
 _TEXTO_RENOVACAO_INTRO = (
     "O presente termo é aditivo ao Contrato de Comodato de Bem Móvel — Empréstimo Solidário "
     "firmado em **{data_original}** entre a Associação Família Zalewski - Casa de Apoio Amor "
-    "Fraterno (CAAF) e **{nome}**, CPF **{cpf}**, referente a **{itens}**, e tem por única "
+    "Fraterno (CAAF) e **{nome}**, CPF **{cpf}**{beneficiario}, referente a **{itens}**, e tem por única "
     "finalidade prorrogar o prazo de devolução do(s) bem(ns) acima. Permanecem em pleno vigor, "
     "sem alteração, todas as demais cláusulas do contrato original."
 )
@@ -803,7 +981,7 @@ _TEXTO_RENOVACAO_PRAZO = (
 def _gerar_pdf_termo_renovacao(
     db: Session,
     emprestimo: Emprestimo,
-    pessoa: Pessoa,
+    assinante: Assinante,
     itens: list[EmprestimoItem],
     contrato_original: EmprestimoContrato,
     assinatura_png: bytes,
@@ -814,12 +992,18 @@ def _gerar_pdf_termo_renovacao(
     pdf = DocumentoPDF(rodape=_RODAPE_CONTRATO)
     pdf.titulo_documento(f"{_TITULO_TERMO_RENOVACAO}\n{identificador}")
 
-    pdf.paragrafo(f"IDENTIFICAÇÃO DO(A) BENEFICIÁRIO: **{pessoa.nome}**.")
+    pdf.paragrafo(f"IDENTIFICAÇÃO DO(A) BENEFICIÁRIO: **{_md(assinante.beneficiario or assinante.nome)}**.")
     pdf.paragrafo(
         _TEXTO_RENOVACAO_INTRO.format(
             data_original=contrato_original.data_assinatura.strftime("%d/%m/%Y"),
-            nome=pessoa.nome,
-            cpf=pessoa.cpf or "-",
+            nome=_md(assinante.nome),
+            cpf=_md(assinante.cpf),
+            beneficiario=(
+                ", responsável pelo empréstimo para uso do(a) beneficiário(a) "
+                f"**{_md(assinante.beneficiario)}**"
+                if assinante.beneficiario
+                else ""
+            ),
             itens=_texto_itens_contrato(db, itens),
         )
     )
@@ -832,7 +1016,7 @@ def _gerar_pdf_termo_renovacao(
     pdf.paragrafo(_TEXTO_ENCERRAMENTO)
     pdf.paragrafo(f"Porto União, {_data_por_extenso(date.today())}.")
 
-    pdf.campo_assinatura(f"{pessoa.nome} - Responsável pelo Empréstimo", imagem_assinatura=assinatura_png)
+    pdf.campo_assinatura(f"{assinante.nome} - Responsável pelo Empréstimo", imagem_assinatura=assinatura_png)
     pdf.assinaturas_lado_a_lado(
         [("Laurete Dub Pinto Conte", "Presidente"), ("Cinthia Keiser", "Gerente Geral")]
     )
@@ -864,7 +1048,9 @@ def criar_contrato(
     id_usuario: int,
     assinatura_png_base64: str,
     tipo: str = "Comodato",
+    email: str | None | Manter = MANTER,
 ) -> EmprestimoContrato:
+    travar(db, emprestimo.id)
     contrato_original = _buscar_contrato_original(db, emprestimo.id)
     if tipo == "Comodato" and contrato_original is not None:
         raise ContratoJaAssinado("Este empréstimo já tem um contrato de comodato assinado.")
@@ -878,10 +1064,11 @@ def criar_contrato(
     if len(assinatura_png) > TAMANHO_MAXIMO_ASSINATURA_BYTES:
         raise Base64Invalido("Assinatura maior que o limite permitido (2MB).")
 
-    pessoa = db.get(Pessoa, emprestimo.id_pessoa)
-    usuario = db.get(Usuario, id_usuario)
-    if pessoa is None or usuario is None:
-        raise ContratoDadosIncompletos("Pessoa ou usuário do empréstimo não encontrado.")
+    if not isinstance(email, Manter):
+        emprestimo.email_assinante = email
+    assinante = quem_assina(db, emprestimo)
+    if db.get(Usuario, id_usuario) is None:
+        raise ContratoDadosIncompletos("Usuário do empréstimo não encontrado.")
 
     itens = list(
         db.scalars(select(EmprestimoItem).where(EmprestimoItem.id_emprestimo == emprestimo.id)).all()
@@ -891,10 +1078,10 @@ def criar_contrato(
         # mesma renovação (ver `renovar`) não entram no texto.
         itens_renovados = [i for i in itens if i.situacao == "Renovado"] or itens
         pdf_bytes = _gerar_pdf_termo_renovacao(
-            db, emprestimo, pessoa, itens_renovados, contrato_original, assinatura_png
+            db, emprestimo, assinante, itens_renovados, contrato_original, assinatura_png
         )
     else:
-        pdf_bytes = _gerar_pdf_contrato(db, emprestimo, pessoa, usuario, itens, assinatura_png)
+        pdf_bytes = _gerar_pdf_contrato(db, emprestimo, assinante, itens, assinatura_png)
 
     contrato = EmprestimoContrato(
         id_emprestimo=emprestimo.id,

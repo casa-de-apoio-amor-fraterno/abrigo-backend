@@ -5,6 +5,7 @@ os.environ.update(
     DATABASE_URL="sqlite://",
     URL_CAAF="https://caaf.teste",
     CAAF_JWKS_URL="http://127.0.0.1:9/jwks",
+    SMTP_SERVIDOR="",
 )
 
 from types import SimpleNamespace

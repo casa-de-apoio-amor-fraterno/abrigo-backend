@@ -1,12 +1,12 @@
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.features.auth.dependencies import UsuarioLogado, usuario_atual
-from app.features.emprestimos import link_assinatura, service
+from app.features.emprestimos import envio_contrato, link_assinatura, service
 from app.features.emprestimos.schemas import (
     AlertaVencimentoEmprestimo,
     EmprestimoContratoCreate,
@@ -23,7 +23,10 @@ from app.features.emprestimos.schemas import (
     EmprestimoUpdate,
     LinkAssinaturaAtivoResponse,
     LinkAssinaturaResponse,
+    ReenviarContratoRequest,
     SituacaoEmprestimo,
+    SituacaoEnvioEmailResponse,
+    VencimentoEmprestimo,
 )
 from app.shared.imagem import Base64Invalido
 
@@ -35,6 +38,10 @@ def listar(
     id_pessoa: int | None = None,
     situacao: SituacaoEmprestimo | None = None,
     busca: str | None = None,
+    responsavel: str | None = None,
+    vencimento: VencimentoEmprestimo | None = None,
+    data_emprestimo_inicio: date | None = None,
+    data_emprestimo_fim: date | None = None,
     data_devolucao_inicio: date | None = None,
     data_devolucao_fim: date | None = None,
     skip: int = 0,
@@ -46,12 +53,16 @@ def listar(
         id_pessoa=id_pessoa,
         situacao=situacao,
         busca=busca,
+        responsavel=responsavel,
+        vencimento=vencimento,
+        data_emprestimo_inicio=data_emprestimo_inicio,
+        data_emprestimo_fim=data_emprestimo_fim,
         data_devolucao_inicio=data_devolucao_inicio,
         data_devolucao_fim=data_devolucao_fim,
         skip=skip,
         take=take,
     )
-    service.anexar_itens_resumo(db, itens)
+    service.anexar_resumo(db, itens)
     return {"items": [EmprestimoResumoResponse.model_validate(e) for e in itens], "total": total}
 
 
@@ -63,6 +74,12 @@ def listar_alertas_vencimento(
         AlertaVencimentoEmprestimo.model_validate(alerta)
         for alerta in service.listar_alertas_vencimento(db, dias_horizonte=dias)
     ]
+
+
+@router.get("/envio-email", response_model=SituacaoEnvioEmailResponse)
+def situacao_envio_email(db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Para a tela avisar que o envio está desligado, sem revelar endereços."""
+    return envio_contrato.situacao_geral(db)
 
 
 @router.get("/{emprestimo_id}", response_model=EmprestimoResponse)
@@ -95,7 +112,11 @@ def atualizar(
     emprestimo = service.buscar(db, emprestimo_id)
     if emprestimo is None:
         raise HTTPException(status_code=404, detail="Empréstimo não encontrado")
-    return EmprestimoResponse.model_validate(service.atualizar(db, emprestimo, dados, usuario.id))
+    try:
+        atualizado = service.atualizar(db, emprestimo, dados, usuario.id)
+    except service.ResponsavelJaAssinou as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return EmprestimoResponse.model_validate(atualizado)
 
 
 @router.delete("/{emprestimo_id}", status_code=204)
@@ -214,6 +235,7 @@ def obter_pdf_contrato(emprestimo_id: int, contrato_id: int, db: Session = Depen
 def assinar_contrato(
     emprestimo_id: int,
     dados: EmprestimoContratoCreate,
+    tarefas: BackgroundTasks,
     usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> EmprestimoContratoResponse:
@@ -221,7 +243,14 @@ def assinar_contrato(
     if emprestimo is None:
         raise HTTPException(status_code=404, detail="Empréstimo não encontrado")
     try:
-        contrato = service.criar_contrato(db, emprestimo, usuario.id, dados.assinatura_png_base64, dados.tipo)
+        contrato = service.criar_contrato(
+            db,
+            emprestimo,
+            usuario.id,
+            dados.assinatura_png_base64,
+            dados.tipo,
+            dados.email if "email" in dados.model_fields_set else service.MANTER,
+        )
     except service.ContratoJaAssinado as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except service.RenovacaoSemContratoOriginal as exc:
@@ -230,6 +259,28 @@ def assinar_contrato(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Base64Invalido as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    envio_contrato.agendar(tarefas, db, contrato)
+    return EmprestimoContratoResponse.model_validate(contrato)
+
+
+@router.post(
+    "/{emprestimo_id}/contratos/{contrato_id}/reenviar", response_model=EmprestimoContratoResponse
+)
+def reenviar_contrato(
+    emprestimo_id: int,
+    contrato_id: int,
+    dados: ReenviarContratoRequest,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+) -> EmprestimoContratoResponse:
+    # Responde 200 mesmo se o envio falhar: a situação vem no contrato.
+    contrato = service.buscar_contrato(db, contrato_id)
+    if contrato is None or contrato.id_emprestimo != emprestimo_id:
+        raise HTTPException(status_code=404, detail="Contrato não encontrado")
+    try:
+        contrato = envio_contrato.reenviar(db, contrato, dados.destino, usuario.id)
+    except envio_contrato.EnvioIndisponivel as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return EmprestimoContratoResponse.model_validate(contrato)
 
 

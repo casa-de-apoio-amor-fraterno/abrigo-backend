@@ -173,6 +173,23 @@ cria as tabelas (aditiva); `0013_remove_telefone_pessoa_voluntario`
 remove a coluna antiga — **só deve ser aplicada depois de confirmado que
 o ETL já rodou** (documentado no docstring da própria migração).
 
+## Contato obrigatório, Cartão SUS e empréstimos em aberto (2026-12-21)
+
+Pedidos da equipe:
+
+- **Ao menos um contato.** Criar sem contato é recusado (422) e o último
+  contato não pode ser removido (409). Pessoas antigas sem contato continuam
+  abrindo e aparecendo na lista, mas só podem ser salvas depois de ganhar um
+  (409). O filtro `sem_contato` ajuda a encontrá-las. No auto-cadastro, o
+  telefone passou a ser obrigatório; solicitação antiga sem telefone só é
+  aprovada se quem aprova informar um contato.
+- **Cartão SUS saiu das telas e da API.** A coluna e os dados continuam no
+  banco, e salvar a pessoa não mexe neles. Apagar a coluna é uma etapa
+  separada, porque não tem volta.
+- **Empréstimos em aberto na lista.** `GET /api/pessoas` traz
+  `emprestimos_abertos`: empréstimo ativo com algum item não devolvido (item
+  legado sem situação conta como não devolvido).
+
 ## Status:
 - Mapeado com campos reais. Endpoint de consulta (`GET /api/pessoas`) com
   busca por nome/CPF implementado. Cadastro/edição implementados no backend;

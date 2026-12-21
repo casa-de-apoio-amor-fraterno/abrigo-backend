@@ -6,6 +6,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 from app.features.usuarios.models import Usuario
 
+CAMPOS_RESPONSAVEL = ("nome", "cpf", "telefone", "endereco", "parentesco")
+
 
 class Emprestimo(Base):
     """Mapeia a tabela `emprestimo` (schema confirmado no dump de produção
@@ -46,6 +48,29 @@ class Emprestimo(Base):
     data_devolucao: Mapped[date | None] = mapped_column(Date, nullable=True)
     data_devolucao_efetiva: Mapped[date | None] = mapped_column(Date, nullable=True)
     ativo: Mapped[bool] = mapped_column(default=True)
+
+    # Quem retira e assina, quando não é quem usa o material (`id_pessoa`).
+    # Tudo vazio quer dizer que é a mesma pessoa. São dados do empréstimo, e
+    # não um cadastro em `pessoa`: quem só assina não é atendido pela casa.
+    # Nome e CPF andam sempre juntos (ver `schemas.Responsavel`).
+    responsavel_nome: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    responsavel_cpf: Mapped[str | None] = mapped_column(String(11), nullable=True)
+    responsavel_telefone: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    responsavel_endereco: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    responsavel_parentesco: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # De quem assina, seja a própria pessoa ou o responsável.
+    email_assinante: Mapped[str | None] = mapped_column(String(254), nullable=True)
+
+    @property
+    def responsavel(self) -> dict[str, str | None] | None:
+        if self.responsavel_nome is None:
+            return None
+        return {campo: getattr(self, f"responsavel_{campo}") for campo in CAMPOS_RESPONSAVEL}
+
+    @responsavel.setter
+    def responsavel(self, dados: dict[str, str | None] | None) -> None:
+        for campo in CAMPOS_RESPONSAVEL:
+            setattr(self, f"responsavel_{campo}", (dados or {}).get(campo))
 
 
 class EmprestimoItem(Base):
@@ -136,6 +161,10 @@ class EmprestimoContrato(Base):
     assinatura: Mapped[bytes] = mapped_column(LargeBinary)
     pdf: Mapped[bytes] = mapped_column(LargeBinary)
     data_assinatura: Mapped[datetime] = mapped_column(DateTime)
+    # Cópia por e-mail: vazio (não enviado), "Enviando", "Enviado" ou "Falhou".
+    # Não faz parte do documento assinado. Ver `envio_contrato.py`.
+    envio_assinante: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    envio_diretoria: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
 
 class EmprestimoLinkAssinatura(Base):
