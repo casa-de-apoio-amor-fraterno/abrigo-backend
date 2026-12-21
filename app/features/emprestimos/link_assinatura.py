@@ -9,7 +9,7 @@ import hmac
 import secrets
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.features.emprestimos import service
@@ -20,8 +20,8 @@ from app.features.emprestimos.models import (
     EmprestimoLinkAssinatura,
 )
 from app.features.materiais.models import Material
-from app.features.pessoas.models import Pessoa
-from app.features.usuarios.models import Usuario
+from app.shared.cpf import so_digitos
+from app.shared.email import envio_configurado
 
 VALIDADE_HORAS = 48
 # Sem I/O/0/1, que se confundem ao digitar/ler.
@@ -75,32 +75,19 @@ def _normalizar_codigo(valor: str) -> str | None:
     return None
 
 
-def _so_digitos(valor: str | None) -> str:
-    return "".join(c for c in (valor or "") if c.isdigit())
-
-
 def criar_link(
     db: Session, emprestimo: Emprestimo, id_usuario: int
 ) -> tuple[EmprestimoLinkAssinatura, str, str]:
     if service._buscar_contrato_original(db, emprestimo.id) is not None:
         raise service.ContratoJaAssinado("Este empréstimo já tem um contrato de comodato assinado.")
-    pessoa = db.get(Pessoa, emprestimo.id_pessoa)
-    if pessoa is None or len(_so_digitos(pessoa.cpf)) != 11:
+    if len(so_digitos(service.quem_assina(db, emprestimo).cpf)) != 11:
         raise PessoaSemCpf(
-            "A pessoa deste empréstimo não tem CPF válido cadastrado — "
+            "Quem assina este empréstimo não tem CPF válido cadastrado — "
             "ele é necessário para confirmar a identidade na assinatura."
         )
 
     # Um link ativo por empréstimo: o novo invalida os anteriores.
-    db.execute(
-        update(EmprestimoLinkAssinatura)
-        .where(
-            EmprestimoLinkAssinatura.id_emprestimo == emprestimo.id,
-            EmprestimoLinkAssinatura.usado_em.is_(None),
-            EmprestimoLinkAssinatura.revogado.is_(False),
-        )
-        .values(revogado=True)
-    )
+    service.revogar_links_ativos(db, emprestimo.id)
 
     token = secrets.token_urlsafe(32)
     codigo = _gerar_codigo()
@@ -156,7 +143,12 @@ def validar_link(db: Session, token: str) -> EmprestimoLinkAssinatura:
         criterio = EmprestimoLinkAssinatura.codigo_hash == _hash(codigo)
     else:
         criterio = EmprestimoLinkAssinatura.token_hash == _hash(token)
-    link = db.scalar(select(EmprestimoLinkAssinatura).where(criterio))
+    link = db.scalar(
+        select(EmprestimoLinkAssinatura)
+        .where(criterio)
+        # Relê do banco: na assinatura, confere de novo depois da trava.
+        .execution_options(populate_existing=True)
+    )
     if link is None:
         raise LinkNaoEncontrado("Link ou código inválido.")
     if link.revogado:
@@ -170,26 +162,27 @@ def validar_link(db: Session, token: str) -> EmprestimoLinkAssinatura:
     return link
 
 
-def _conferir_cpf(db: Session, link: EmprestimoLinkAssinatura, cpf_final: str) -> Pessoa:
-    """Confere os 4 últimos dígitos do CPF cadastrado (o token/código do link
+def _conferir_cpf(db: Session, link: EmprestimoLinkAssinatura, cpf_final: str) -> service.Assinante:
+    """Confere os 4 últimos dígitos do CPF de quem assina: o responsável, se
+    houver, senão quem usa o material (o token/código do link
     é o segredo principal; o CPF é o segundo fator, e o limite de tentativas
     por link segura o chute nos 10 mil casos possíveis)."""
     emprestimo = db.get(Emprestimo, link.id_emprestimo)
-    pessoa = db.get(Pessoa, emprestimo.id_pessoa) if emprestimo else None
-    cpf_cadastrado = _so_digitos(pessoa.cpf if pessoa else None)
-    if pessoa is None or len(cpf_cadastrado) != 11:
+    assinante = service.quem_assina(db, emprestimo) if emprestimo else None
+    cpf_cadastrado = so_digitos(assinante.cpf if assinante else None)
+    if assinante is None or len(cpf_cadastrado) != 11:
         raise LinkInvalido("Não foi possível confirmar sua identidade. Procure a equipe.")
-    if not hmac.compare_digest(_so_digitos(cpf_final), cpf_cadastrado[-4:]):
+    if not hmac.compare_digest(so_digitos(cpf_final), cpf_cadastrado[-4:]):
         link.tentativas_cpf += 1
         db.commit()
         raise CpfIncorreto(max(MAX_TENTATIVAS_CPF - link.tentativas_cpf, 0))
-    return pessoa
+    return assinante
 
 
 def resumo_contrato(db: Session, token: str, cpf_final: str) -> dict:
     """Dados do contrato mostrados depois que o CPF confere."""
     link = validar_link(db, token)
-    pessoa = _conferir_cpf(db, link, cpf_final)
+    assinante = _conferir_cpf(db, link, cpf_final)
     emprestimo = db.get(Emprestimo, link.id_emprestimo)
     itens = list(
         db.scalars(
@@ -207,7 +200,10 @@ def resumo_contrato(db: Session, token: str, cpf_final: str) -> dict:
             }
         )
     return {
-        "nome_pessoa": pessoa.nome,
+        "nome_pessoa": assinante.nome,
+        "nome_beneficiario": assinante.beneficiario,
+        "email": emprestimo.email_assinante,
+        "envio_email": envio_configurado(),
         "numero_contrato": emprestimo.numero_contrato,
         "itens": descricoes,
         "data_inicio": inicio,
@@ -216,21 +212,33 @@ def resumo_contrato(db: Session, token: str, cpf_final: str) -> dict:
     }
 
 
-def pdf_previa(db: Session, token: str, cpf_final: str) -> bytes:
+def pdf_previa(
+    db: Session, token: str, cpf_final: str, email: str | None | service.Manter = service.MANTER
+) -> bytes:
     """Contrato completo sem assinatura, pra pessoa ler antes de assinar."""
-    link = validar_link(db, token)
-    pessoa = _conferir_cpf(db, link, cpf_final)
-    emprestimo = db.get(Emprestimo, link.id_emprestimo)
-    usuario = db.get(Usuario, link.id_usuario)
-    itens = list(db.scalars(select(EmprestimoItem).where(EmprestimoItem.id_emprestimo == emprestimo.id)))
-    return service._gerar_pdf_contrato(db, emprestimo, pessoa, usuario, itens, None)  # type: ignore[arg-type]
-
-
-def assinar(db: Session, token: str, cpf_final: str, assinatura_png_base64: str) -> EmprestimoContrato:
     link = validar_link(db, token)
     _conferir_cpf(db, link, cpf_final)
     emprestimo = db.get(Emprestimo, link.id_emprestimo)
-    contrato = service.criar_contrato(db, emprestimo, link.id_usuario, assinatura_png_base64, "Comodato")
+    itens = list(db.scalars(select(EmprestimoItem).where(EmprestimoItem.id_emprestimo == emprestimo.id)))
+    # A prévia mostra o e-mail digitado agora, sem gravar.
+    assinante = service.quem_assina(db, emprestimo, email)
+    return service._gerar_pdf_contrato(db, emprestimo, assinante, itens, None)
+
+
+def assinar(
+    db: Session,
+    token: str,
+    cpf_final: str,
+    assinatura_png_base64: str,
+    email: str | None | service.Manter = service.MANTER,
+) -> EmprestimoContrato:
+    # Trava o empréstimo antes de conferir: quem assina não pode ser trocado
+    # entre a conferência do CPF e a gravação do contrato.
+    service.travar(db, validar_link(db, token).id_emprestimo)
+    link = validar_link(db, token)
+    _conferir_cpf(db, link, cpf_final)
+    emprestimo = db.get(Emprestimo, link.id_emprestimo)
+    contrato = service.criar_contrato(db, emprestimo, link.id_usuario, assinatura_png_base64, "Comodato", email)
     link.usado_em = _agora()
     db.commit()
     service._registrar_historico(

@@ -7,16 +7,17 @@ Cada chamada com dados reenvia o CPF (sem sessão/estado no servidor): CPF
 errado conta tentativa no link, que trava após o limite. Nada de dado
 pessoal sai antes do CPF conferir."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core import rate_limit
 from app.core.database import get_db
-from app.features.emprestimos import link_assinatura, service
+from app.features.emprestimos import envio_contrato, link_assinatura, service
 from app.features.emprestimos.schemas import (
     AssinaturaPublicaAssinar,
     AssinaturaPublicaCpf,
+    AssinaturaPublicaPrevia,
     AssinaturaPublicaResumo,
 )
 from app.shared.imagem import Base64Invalido
@@ -60,6 +61,10 @@ def _erro(exc: Exception, request: Request | None = None) -> HTTPException:
     raise exc
 
 
+def _email_informado(dados: AssinaturaPublicaPrevia) -> str | None | service.Manter:
+    return dados.email if "email" in dados.model_fields_set else service.MANTER
+
+
 @router.get("/{token}")
 def situacao_link(token: str, request: Request, db: Session = Depends(get_db)) -> dict:
     """Só diz se o link ainda é utilizável (sem nenhum dado pessoal) — o
@@ -82,20 +87,28 @@ def verificar(token: str, dados: AssinaturaPublicaCpf, request: Request, db: Ses
 
 
 @router.post("/{token}/previa")
-def previa(token: str, dados: AssinaturaPublicaCpf, request: Request, db: Session = Depends(get_db)) -> Response:
+def previa(token: str, dados: AssinaturaPublicaPrevia, request: Request, db: Session = Depends(get_db)) -> Response:
     _freio_ip(request)
     try:
-        conteudo = link_assinatura.pdf_previa(db, token, dados.cpf_final)
+        conteudo = link_assinatura.pdf_previa(db, token, dados.cpf_final, _email_informado(dados))
     except (link_assinatura.LinkInvalido, link_assinatura.CpfIncorreto) as exc:
         raise _erro(exc, request) from exc
     return Response(content=conteudo, media_type="application/pdf")
 
 
 @router.post("/{token}/assinar", status_code=201)
-def assinar(token: str, dados: AssinaturaPublicaAssinar, request: Request, db: Session = Depends(get_db)) -> dict:
+def assinar(
+    token: str,
+    dados: AssinaturaPublicaAssinar,
+    request: Request,
+    tarefas: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> dict:
     _freio_ip(request)
     try:
-        contrato = link_assinatura.assinar(db, token, dados.cpf_final, dados.assinatura_png_base64)
+        contrato = link_assinatura.assinar(
+            db, token, dados.cpf_final, dados.assinatura_png_base64, _email_informado(dados)
+        )
     except (
         link_assinatura.LinkInvalido,
         link_assinatura.CpfIncorreto,
@@ -104,4 +117,5 @@ def assinar(token: str, dados: AssinaturaPublicaAssinar, request: Request, db: S
         Base64Invalido,
     ) as exc:
         raise _erro(exc, request) from exc
+    envio_contrato.agendar(tarefas, db, contrato)
     return {"assinado": True, "data_assinatura": contrato.data_assinatura}

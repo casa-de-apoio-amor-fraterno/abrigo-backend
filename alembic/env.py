@@ -17,6 +17,7 @@ from app.features.hospitais import models as hospitais_models  # noqa: F401
 from app.features.materiais import models as materiais_models  # noqa: F401
 from app.features.materiais_locais import models as materiais_locais_models  # noqa: F401
 from app.features.municipios import models as municipios_models  # noqa: F401
+from app.features.parametros import models as parametros_models  # noqa: F401
 from app.features.pessoas import models as pessoas_models  # noqa: F401
 from app.features.quartos import models as quartos_models  # noqa: F401
 from app.features.solicitacoes_cadastro import (

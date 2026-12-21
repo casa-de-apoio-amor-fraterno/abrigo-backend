@@ -174,6 +174,39 @@ cheia no frontend, endpoint descartável `/api/contrato-demo`) documentado
 nas mensagens do projeto — este é o primeiro uso real, ligado a uma
 entidade de verdade.
 
+## Quem usa e quem assina (migração `0035`)
+
+Sem equivalente no legado: o sistema antigo só tinha uma pessoa por empréstimo.
+
+- `emprestimo.id_pessoa` continua sendo **quem usa** o material.
+- `responsavel_*` guarda quem retira e assina, quando é outra pessoa. Vazio =
+  a mesma pessoa; empréstimos antigos ficam assim.
+- São dados próprios do empréstimo, não uma `pessoa`: quem só assina não é
+  atendido pelo Abrigo. Nome e CPF são obrigatórios.
+- O responsável é a parte no contrato e no termo de renovação, que dizem para
+  uso de quem é o material. Na assinatura por link, vale o CPF dele.
+- Trocar quem assina cancela o link ativo. Depois do contrato assinado, nome e
+  CPF não mudam mais (409).
+
+## Cópia por e-mail (`envio_contrato.py`, migrações `0035` e `0036`)
+
+- Depois de cada assinatura (no local, por link ou renovação), o PDF vai em
+  segundo plano para `email_assinante` e para os e-mails da diretoria
+  (`parametro`), uma mensagem por endereço.
+- Falha no envio não desfaz a assinatura. A situação fica em
+  `emprestimo_contrato.envio_*` e no histórico, sem o endereço, e dá para
+  reenviar.
+- O servidor vem só das variáveis `SMTP_*` e `EMAIL_REMETENTE`. Sem elas, o
+  envio fica desligado e a tela avisa.
+
+## Filtros da consulta
+
+`vencimento=proximo` (até 14 dias, igual aos alertas da tela Início) ou
+`vencido`, e período de `data_emprestimo`, além do período de devolução.
+`responsavel` (nome, CPF ou telefone de quem assina) serve à pesquisa geral. Os
+dois relatórios de empréstimos têm a coluna Responsável, e o aviso de vencimento
+da tela Início mostra o nome e o telefone dele junto dos de quem usa.
+
 ## Status
 Mapeado e implementado (CRUD completo + sub-recurso de itens + histórico
 de auditoria + contrato assinado). Dados reais (exceto histórico e
