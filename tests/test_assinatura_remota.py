@@ -3,13 +3,14 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 
 from app.features.emprestimos.models import EmprestimoContrato, EmprestimoLinkAssinatura
-from tests.test_emprestimo_contrato import _assinatura_base64, _auth_header, _criar_emprestimo
+from tests.caaf import cabecalho
+from tests.test_emprestimo_contrato import _assinatura_base64, _criar_emprestimo
 
 CPF_FINAL = "3344"
 
 
 def _gerar_link(client, emprestimo, usuario) -> dict:
-    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=_auth_header(usuario))
+    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=cabecalho(usuario))
     assert resposta.status_code == 201
     return resposta.json()
 
@@ -82,7 +83,7 @@ def test_novo_link_revoga_o_anterior(client, db_session):
 
     assert client.get(f"/api/assinatura/{antigo}").status_code == 410
     assert client.get(f"/api/assinatura/{novo}").status_code == 200
-    ativos = client.get(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=_auth_header(usuario))
+    ativos = client.get(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=cabecalho(usuario))
     assert len(ativos.json()) == 1
 
 
@@ -91,7 +92,7 @@ def test_revogar_link(client, db_session):
     link = _gerar_link(client, emprestimo, usuario)
 
     resposta = client.delete(
-        f"/api/emprestimos/{emprestimo.id}/links-assinatura/{link['id']}", headers=_auth_header(usuario)
+        f"/api/emprestimos/{emprestimo.id}/links-assinatura/{link['id']}", headers=cabecalho(usuario)
     )
 
     assert resposta.status_code == 204
@@ -103,10 +104,10 @@ def test_nao_gera_link_se_contrato_ja_assinado(client, db_session):
     client.post(
         f"/api/emprestimos/{emprestimo.id}/contrato",
         json={"assinatura_png_base64": _assinatura_base64()},
-        headers=_auth_header(usuario),
+        headers=cabecalho(usuario),
     )
 
-    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=_auth_header(usuario))
+    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=cabecalho(usuario))
 
     assert resposta.status_code == 409
 
@@ -118,7 +119,7 @@ def test_nao_gera_link_para_pessoa_sem_cpf(client, db_session):
     db_session.get(Pessoa, emprestimo.id_pessoa).cpf = None
     db_session.commit()
 
-    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=_auth_header(usuario))
+    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=cabecalho(usuario))
 
     assert resposta.status_code == 422
 
@@ -135,7 +136,7 @@ def test_token_nao_fica_guardado_em_texto_claro(client, db_session):
 
 def test_codigo_curto_vale_no_lugar_do_token(client, db_session):
     emprestimo, usuario = _criar_emprestimo(db_session)
-    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=_auth_header(usuario))
+    resposta = client.post(f"/api/emprestimos/{emprestimo.id}/links-assinatura", headers=cabecalho(usuario))
     codigo = resposta.json()["codigo"]
     assert len(codigo) == 9 and codigo[4] == "-"
 

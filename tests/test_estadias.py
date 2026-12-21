@@ -1,21 +1,21 @@
 from datetime import date, datetime
 
-from app.core.security import criar_token_acesso
-from app.features.estadias.models import Estadia, EstadiaAcompanhante, SituacaoEstadia, TipoPessoaEstadia
+from app.features.estadias.models import (
+    Estadia,
+    EstadiaAcompanhante,
+    SituacaoEstadia,
+    TipoPessoaEstadia,
+)
 from app.features.pessoas.models import Pessoa
 from app.features.quartos.models import Quarto
 from app.features.usuarios.models import Usuario
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def _criar_dependencias(db_session) -> dict:
     pessoa = Pessoa(nome="Maria da Silva", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
     quarto = Quarto(numero="11", leito=4)
-    usuario = Usuario(login="joana", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=101, nome="Joana", perfil="geral")
     db_session.add_all([pessoa, quarto, usuario])
     db_session.commit()
     db_session.refresh(pessoa)
@@ -30,8 +30,8 @@ def test_listar_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_listar_vazio(client, usuario_legado):
-    resposta = client.get("/api/estadias", headers=_auth_header(usuario_legado))
+def test_listar_vazio(client, usuario_assistente):
+    resposta = client.get("/api/estadias", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     assert resposta.json() == {"items": [], "total": 0}
@@ -39,7 +39,7 @@ def test_listar_vazio(client, usuario_legado):
 
 def test_criar_e_buscar_estadia(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     resposta = client.post(
         "/api/estadias",
@@ -64,7 +64,7 @@ def test_criar_e_buscar_estadia(client, db_session):
 
 def test_criar_estadia_com_acompanhantes_aninhados(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="José da Silva", data_nascimento=date(1988, 5, 20), data_cadastro=date.today()
     )
@@ -105,7 +105,7 @@ def test_listar_filtrado_por_pessoa_acompanhante(client, db_session):
     # Busca global: achar a estadia onde a pessoa aparece como
     # `EstadiaAcompanhante`, não como titular do leito (`Estadia.id_pessoa`).
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="José da Silva", data_nascimento=date(1988, 5, 20), data_cadastro=date.today()
     )
@@ -150,7 +150,7 @@ def test_listar_filtrado_por_pessoa_acompanhante(client, db_session):
 
 def test_listar_filtrado_por_busca_nome_pessoa(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     outra_pessoa = Pessoa(nome="João Pereira", data_nascimento=date(1985, 3, 3), data_cadastro=date.today())
     db_session.add(outra_pessoa)
     db_session.commit()
@@ -186,7 +186,7 @@ def test_listar_filtrado_por_busca_nome_pessoa(client, db_session):
 
 def test_listar_filtrado_por_situacao(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     db_session.add_all(
         [
             Estadia(
@@ -217,7 +217,7 @@ def test_listar_filtrado_por_situacao(client, db_session):
 
 def test_encerrar_estadia(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     estadia = Estadia(
         id_pessoa=deps["pessoa"].id,
         id_quarto=deps["quarto"].id,
@@ -239,7 +239,7 @@ def test_encerrar_estadia(client, db_session):
 
 def test_encerrar_estadia_com_tempo_calculado(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     estadia = Estadia(
         id_pessoa=deps["pessoa"].id,
         id_quarto=deps["quarto"].id,
@@ -273,7 +273,7 @@ def test_encerrar_estadia_encerra_acompanhantes_sem_saida(client, db_session):
     # data_saida da estadia. Um acompanhante que já tinha saído antes não é
     # mexido (sua própria data_saida é preservada).
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante_presente = Pessoa(
         nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today()
     )
@@ -329,7 +329,7 @@ def test_encerrar_estadia_encerra_acompanhantes_sem_saida(client, db_session):
 
 def test_adicionar_e_listar_acompanhante(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today()
     )
@@ -371,7 +371,7 @@ def test_adicionar_acompanhante_rejeita_estadia_tipo_acompanhante(client, db_ses
     # acompanhante — uma estadia que já é de um acompanhante (tem leito
     # próprio) não tem sentido ter acompanhante dela mesma.
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today()
     )
@@ -406,7 +406,7 @@ def test_adicionar_acompanhante_rejeita_estadia_tipo_acompanhante(client, db_ses
 
 def test_criar_estadia_tipo_acompanhante_rejeita_acompanhantes_aninhados(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today()
     )
@@ -439,7 +439,7 @@ def test_criar_estadia_tipo_acompanhante_rejeita_acompanhantes_aninhados(client,
 
 def test_atualizar_rejeita_mudar_tipo_pessoa_com_acompanhantes(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today()
     )
@@ -486,7 +486,7 @@ def test_atualizar_rejeita_mudar_tipo_pessoa_com_acompanhantes(client, db_sessio
 
 def test_adicionar_acompanhante_com_ocupa_leito(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante = Pessoa(
         nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today()
     )
@@ -520,21 +520,21 @@ def test_adicionar_acompanhante_com_ocupa_leito(client, db_session):
     assert resposta.json()["ocupa_leito"] is True
 
 
-def test_buscar_estadia_inexistente(client, usuario_legado):
-    resposta = client.get("/api/estadias/999", headers=_auth_header(usuario_legado))
+def test_buscar_estadia_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/estadias/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def test_acompanhantes_de_estadia_inexistente(client, usuario_legado):
-    resposta = client.get("/api/estadias/999/acompanhantes", headers=_auth_header(usuario_legado))
+def test_acompanhantes_de_estadia_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/estadias/999/acompanhantes", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
 def test_criar_estadia_registra_historico_de_inclusao(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
 
     resposta = client.post(
         "/api/estadias",
@@ -560,7 +560,7 @@ def test_criar_estadia_registra_historico_de_inclusao(client, db_session):
 
 def test_atualizar_estadia_registra_historico_de_alteracao(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     estadia = Estadia(
         id_pessoa=deps["pessoa"].id,
         id_quarto=deps["quarto"].id,
@@ -596,7 +596,7 @@ def test_atualizar_estadia_registra_historico_de_alteracao(client, db_session):
 
 def test_atualizar_estadia_sem_mudanca_nao_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     estadia = Estadia(
         id_pessoa=deps["pessoa"].id,
         id_quarto=deps["quarto"].id,
@@ -627,7 +627,7 @@ def test_atualizar_estadia_sem_mudanca_nao_registra_historico(client, db_session
 
 def test_encerrar_estadia_com_id_usuario_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     estadia = Estadia(
         id_pessoa=deps["pessoa"].id,
         id_quarto=deps["quarto"].id,
@@ -654,7 +654,7 @@ def test_encerrar_estadia_com_id_usuario_registra_historico(client, db_session):
 
 def test_encerrar_estadia_sem_id_usuario_nao_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     estadia = Estadia(
         id_pessoa=deps["pessoa"].id,
         id_quarto=deps["quarto"].id,
@@ -673,15 +673,15 @@ def test_encerrar_estadia_sem_id_usuario_nao_registra_historico(client, db_sessi
     assert resposta.json() == []
 
 
-def test_historico_de_estadia_inexistente(client, usuario_legado):
-    resposta = client.get("/api/estadias/999/historico", headers=_auth_header(usuario_legado))
+def test_historico_de_estadia_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/estadias/999/historico", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
 def test_encerrar_acompanhante_nao_finaliza_estadia_do_paciente(client, db_session):
     deps = _criar_dependencias(db_session)
-    headers = _auth_header(deps["usuario"])
+    headers = cabecalho(deps["usuario"])
     acompanhante_pessoa = Pessoa(nome="José", data_nascimento=date(1988, 5, 20), data_cadastro=date.today())
     db_session.add(acompanhante_pessoa)
     db_session.commit()

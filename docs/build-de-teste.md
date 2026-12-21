@@ -60,8 +60,10 @@ reiniciar o `uvicorn` (sem `--reload` ele não recarrega sozinho).
   `docs/migracao-postgres.md`), o cliente vai ver dados reais de pessoas
   atendidas. Tudo bem se for alguém da própria instituição testando; tome
   cuidado se for alguém externo.
-- **`JWT_SECRET_KEY`**: precisa estar definida no `.env` (≥32 caracteres) —
-  a API não sobe sem isso (ver `app/core/config.py`).
+- **Login**: o CAAF também precisa estar rodando no mesmo endereço
+  (`<seu-IP-na-rede>`), em outra porta, com `URL_CAAF` e `CAAF_JWKS_URL` no
+  `.env` do Abrigo e o endereço do Abrigo em `URLS_SETORES` do CAAF. A API não
+  sobe sem as duas variáveis (ver `app/core/config.py`).
 - **Feche a porta no firewall depois** — enquanto aberta, qualquer
   dispositivo na mesma rede (não só o do cliente) consegue acessar.
 

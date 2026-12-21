@@ -15,8 +15,8 @@ class SituacaoSolicitacaoCadastro(str, enum.Enum):
 
 class SolicitacaoCadastroPaciente(Base):
     """Feature nova (2026-09-12), sem equivalente no legado — auto-cadastro
-    público de paciente pelo próprio celular (tela de login, opção "Sou
-    paciente"). Fica `Pendente` até um usuário do sistema aprovar ou
+    público de paciente pelo próprio celular (página pública
+    /paciente). Fica `Pendente` até um usuário do sistema aprovar ou
     revogar: como a criação (`POST /solicitacoes-cadastro`) é pública, sem
     login, esse registro fica separado de `Pessoa` até ser confirmado — só
     vira uma `Pessoa` de verdade em `service.aprovar`, evitando dado não

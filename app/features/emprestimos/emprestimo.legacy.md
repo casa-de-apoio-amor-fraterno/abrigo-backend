@@ -107,9 +107,8 @@ Lógica replicada de `untDtmManutencaoEmprestimo.pas`
   `observacao` no formato `"{descrição do material} (situação: X, data
   empréstimo: dd/mm/yyyy, data devolução: dd/mm/yyyy ou -)"`.
 
-`EmprestimoItemCreate`/`Update` ganharam campo `id_usuario` (mesmo padrão
-de `Estadia.id_usuario` — client-supplied, não vem de `usuario_atual`) só
-pra alimentar o histórico; não é persistido na linha do item.
+`EmprestimoItemCreate`/`Update` têm o campo `id_usuario`, mantido por
+compatibilidade: desde 21/12/2026 o autor do histórico é o usuário do login.
 
 **Gap conhecido, não implementado:** o legado também atualiza
 `Material.situacao` automaticamente a cada item incluído/editado/removido

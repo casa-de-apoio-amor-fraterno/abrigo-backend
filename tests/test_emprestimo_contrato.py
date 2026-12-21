@@ -4,17 +4,12 @@ from datetime import date
 
 from PIL import Image
 
-from app.core.security import criar_token_acesso
 from app.features.emprestimos.models import Emprestimo
 from app.features.materiais.models import Material
 from app.features.materiais_locais.models import MaterialLocal
 from app.features.pessoas.models import Pessoa
 from app.features.usuarios.models import Usuario
-
-
-def _auth_header(usuario: Usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def _assinatura_base64() -> str:
@@ -25,7 +20,7 @@ def _assinatura_base64() -> str:
 
 def _criar_emprestimo(db_session) -> tuple[Emprestimo, Usuario]:
     pessoa = Pessoa(nome="Maria da Silva", cpf="11122233344", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
-    usuario = Usuario(login="joana", nome="Joana Assistente", perfil="Geral", senha="123456")
+    usuario = Usuario(caaf_id=101, nome="Joana Assistente", perfil="geral")
     local_casa = MaterialLocal(nome="Casa")
     db_session.add_all([pessoa, usuario, local_casa])
     db_session.commit()
@@ -62,7 +57,7 @@ def test_assinar_contrato_gera_pdf(client, db_session):
     resposta = client.post(
         f"/api/emprestimos/{emprestimo.id}/contrato",
         json={"assinatura_png_base64": _assinatura_base64()},
-        headers=_auth_header(usuario),
+        headers=cabecalho(usuario),
     )
 
     assert resposta.status_code == 201
@@ -72,12 +67,12 @@ def test_assinar_contrato_gera_pdf(client, db_session):
     assert corpo["tipo"] == "Comodato"
     contrato_id = corpo["id"]
 
-    resposta = client.get(f"/api/emprestimos/{emprestimo.id}/contratos", headers=_auth_header(usuario))
+    resposta = client.get(f"/api/emprestimos/{emprestimo.id}/contratos", headers=cabecalho(usuario))
     assert resposta.status_code == 200
     assert len(resposta.json()) == 1
 
     resposta = client.get(
-        f"/api/emprestimos/{emprestimo.id}/contratos/{contrato_id}/pdf", headers=_auth_header(usuario)
+        f"/api/emprestimos/{emprestimo.id}/contratos/{contrato_id}/pdf", headers=cabecalho(usuario)
     )
     assert resposta.status_code == 200
     assert resposta.headers["content-type"] == "application/pdf"
@@ -86,7 +81,7 @@ def test_assinar_contrato_gera_pdf(client, db_session):
 
 def test_assinar_contrato_ja_assinado_retorna_409(client, db_session):
     emprestimo, usuario = _criar_emprestimo(db_session)
-    headers = _auth_header(usuario)
+    headers = cabecalho(usuario)
 
     client.post(
         f"/api/emprestimos/{emprestimo.id}/contrato",
@@ -108,7 +103,7 @@ def test_assinar_contrato_base64_invalido_retorna_400(client, db_session):
     resposta = client.post(
         f"/api/emprestimos/{emprestimo.id}/contrato",
         json={"assinatura_png_base64": "não é base64 válido!!!"},
-        headers=_auth_header(usuario),
+        headers=cabecalho(usuario),
     )
 
     assert resposta.status_code == 400
@@ -116,18 +111,18 @@ def test_assinar_contrato_base64_invalido_retorna_400(client, db_session):
 
 def test_contrato_de_emprestimo_inexistente_retorna_404(client, db_session):
     pessoa = Pessoa(nome="Ana", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
-    usuario = Usuario(login="carlos", nome="Carlos", perfil="Geral", senha="123456")
+    usuario = Usuario(caaf_id=102, nome="Carlos", perfil="geral")
     db_session.add_all([pessoa, usuario])
     db_session.commit()
     db_session.refresh(usuario)
 
-    resposta = client.get("/api/emprestimos/999/contratos", headers=_auth_header(usuario))
+    resposta = client.get("/api/emprestimos/999/contratos", headers=cabecalho(usuario))
     assert resposta.status_code == 404
 
     resposta = client.post(
         "/api/emprestimos/999/contrato",
         json={"assinatura_png_base64": _assinatura_base64()},
-        headers=_auth_header(usuario),
+        headers=cabecalho(usuario),
     )
     assert resposta.status_code == 404
 
@@ -135,7 +130,7 @@ def test_contrato_de_emprestimo_inexistente_retorna_404(client, db_session):
 def test_listar_contratos_antes_de_assinar_retorna_lista_vazia(client, db_session):
     emprestimo, usuario = _criar_emprestimo(db_session)
 
-    resposta = client.get(f"/api/emprestimos/{emprestimo.id}/contratos", headers=_auth_header(usuario))
+    resposta = client.get(f"/api/emprestimos/{emprestimo.id}/contratos", headers=cabecalho(usuario))
 
     assert resposta.status_code == 200
     assert resposta.json() == []
@@ -147,7 +142,7 @@ def test_assinar_renovacao_sem_comodato_retorna_409(client, db_session):
     resposta = client.post(
         f"/api/emprestimos/{emprestimo.id}/contrato",
         json={"assinatura_png_base64": _assinatura_base64(), "tipo": "Renovação"},
-        headers=_auth_header(usuario),
+        headers=cabecalho(usuario),
     )
 
     assert resposta.status_code == 409
@@ -155,7 +150,7 @@ def test_assinar_renovacao_sem_comodato_retorna_409(client, db_session):
 
 def test_assinar_multiplas_renovacoes(client, db_session):
     emprestimo, usuario = _criar_emprestimo(db_session)
-    headers = _auth_header(usuario)
+    headers = cabecalho(usuario)
 
     client.post(
         f"/api/emprestimos/{emprestimo.id}/contrato",

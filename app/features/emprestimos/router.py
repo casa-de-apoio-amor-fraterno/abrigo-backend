@@ -5,7 +5,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.features.auth.dependencies import usuario_atual
+from app.features.auth.dependencies import UsuarioLogado, usuario_atual
 from app.features.emprestimos import link_assinatura, service
 from app.features.emprestimos.schemas import (
     AlertaVencimentoEmprestimo,
@@ -25,7 +25,6 @@ from app.features.emprestimos.schemas import (
     LinkAssinaturaResponse,
     SituacaoEmprestimo,
 )
-from app.features.usuarios.models import Usuario
 from app.shared.imagem import Base64Invalido
 
 router = APIRouter(dependencies=[Depends(usuario_atual)])
@@ -75,21 +74,28 @@ def buscar(emprestimo_id: int, db: Session = Depends(get_db)) -> EmprestimoRespo
 
 
 @router.post("", response_model=EmprestimoResponse, status_code=201)
-def criar(dados: EmprestimoCreate, db: Session = Depends(get_db)) -> EmprestimoResponse:
+def criar(
+    dados: EmprestimoCreate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+) -> EmprestimoResponse:
     try:
-        return EmprestimoResponse.model_validate(service.criar(db, dados))
+        return EmprestimoResponse.model_validate(service.criar(db, dados, usuario.id))
     except service.MaterialJaNoEmprestimo as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 @router.put("/{emprestimo_id}", response_model=EmprestimoResponse)
 def atualizar(
-    emprestimo_id: int, dados: EmprestimoUpdate, db: Session = Depends(get_db)
+    emprestimo_id: int,
+    dados: EmprestimoUpdate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
 ) -> EmprestimoResponse:
     emprestimo = service.buscar(db, emprestimo_id)
     if emprestimo is None:
         raise HTTPException(status_code=404, detail="Empréstimo não encontrado")
-    return EmprestimoResponse.model_validate(service.atualizar(db, emprestimo, dados))
+    return EmprestimoResponse.model_validate(service.atualizar(db, emprestimo, dados, usuario.id))
 
 
 @router.delete("/{emprestimo_id}", status_code=204)
@@ -102,25 +108,31 @@ def inativar(emprestimo_id: int, db: Session = Depends(get_db)) -> None:
 
 @router.post("/{emprestimo_id}/devolver", response_model=EmprestimoResponse)
 def devolver(
-    emprestimo_id: int, dados: EmprestimoDevolverRequest, db: Session = Depends(get_db)
+    emprestimo_id: int,
+    dados: EmprestimoDevolverRequest,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
 ) -> EmprestimoResponse:
     emprestimo = service.buscar(db, emprestimo_id)
     if emprestimo is None:
         raise HTTPException(status_code=404, detail="Empréstimo não encontrado")
     return EmprestimoResponse.model_validate(
-        service.devolver(db, emprestimo, dados.id_usuario, dados.data_devolucao)
+        service.devolver(db, emprestimo, usuario.id, dados.data_devolucao)
     )
 
 
 @router.post("/{emprestimo_id}/renovar", response_model=EmprestimoResponse)
 def renovar(
-    emprestimo_id: int, dados: EmprestimoRenovarRequest, db: Session = Depends(get_db)
+    emprestimo_id: int,
+    dados: EmprestimoRenovarRequest,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
 ) -> EmprestimoResponse:
     emprestimo = service.buscar(db, emprestimo_id)
     if emprestimo is None:
         raise HTTPException(status_code=404, detail="Empréstimo não encontrado")
     try:
-        renovado = service.renovar(db, emprestimo, dados.id_usuario, dados.dias, dados.ids_itens_devolver)
+        renovado = service.renovar(db, emprestimo, usuario.id, dados.dias, dados.ids_itens_devolver)
     except service.RenovacaoInvalida as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return EmprestimoResponse.model_validate(renovado)
@@ -136,13 +148,17 @@ def listar_itens(emprestimo_id: int, db: Session = Depends(get_db)) -> list[Empr
 
 @router.post("/{emprestimo_id}/itens", response_model=EmprestimoItemResponse, status_code=201)
 def adicionar_item(
-    emprestimo_id: int, dados: EmprestimoItemCreate, db: Session = Depends(get_db)
+    emprestimo_id: int,
+    dados: EmprestimoItemCreate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
 ) -> EmprestimoItemResponse:
     emprestimo = service.buscar(db, emprestimo_id)
     if emprestimo is None:
         raise HTTPException(status_code=404, detail="Empréstimo não encontrado")
     try:
-        return EmprestimoItemResponse.model_validate(service.adicionar_item(db, emprestimo_id, dados))
+        item = service.adicionar_item(db, emprestimo_id, dados, usuario.id)
+        return EmprestimoItemResponse.model_validate(item)
     except service.MaterialJaNoEmprestimo as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -152,13 +168,14 @@ def atualizar_item(
     emprestimo_id: int,
     item_id: int,
     dados: EmprestimoItemUpdate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> EmprestimoItemResponse:
     item = service.buscar_item(db, item_id)
     if item is None or item.id_emprestimo != emprestimo_id:
         raise HTTPException(status_code=404, detail="Item de empréstimo não encontrado")
     try:
-        return EmprestimoItemResponse.model_validate(service.atualizar_item(db, item, dados))
+        return EmprestimoItemResponse.model_validate(service.atualizar_item(db, item, dados, usuario.id))
     except service.MaterialJaNoEmprestimo as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -197,7 +214,7 @@ def obter_pdf_contrato(emprestimo_id: int, contrato_id: int, db: Session = Depen
 def assinar_contrato(
     emprestimo_id: int,
     dados: EmprestimoContratoCreate,
-    usuario: Usuario = Depends(usuario_atual),
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> EmprestimoContratoResponse:
     emprestimo = service.buscar(db, emprestimo_id)
@@ -219,7 +236,7 @@ def assinar_contrato(
 @router.post("/{emprestimo_id}/links-assinatura", response_model=LinkAssinaturaResponse, status_code=201)
 def criar_link_assinatura(
     emprestimo_id: int,
-    usuario: Usuario = Depends(usuario_atual),
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> LinkAssinaturaResponse:
     # Só pra contrato pendente (sem "Comodato" assinado) — ver

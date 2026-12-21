@@ -1,9 +1,8 @@
-"""Limitador de tentativas simples, em memória, para o login.
+"""Limitador de tentativas simples, em memória, por chave.
 
 Sem infraestrutura externa (Redis etc.) — adequado ao porte da aplicação
-(instância única). Bloqueia por combinação (IP, usuário) depois de várias
-falhas seguidas, não por IP isolado, para não travar todo mundo atrás do
-mesmo NAT/proxy nem servir de vetor de DoS contra um usuário conhecido.
+(instância única). Usado na assinatura pública de contrato, contra
+chute de link ou código (ver emprestimos/router_publico.py).
 """
 
 import time
@@ -35,8 +34,3 @@ def registrar_falha(chave: tuple[str, str]) -> None:
         tentativas = _tentativas_na_janela(chave, agora)
         tentativas.append(agora)
         _falhas[chave] = tentativas
-
-
-def limpar(chave: tuple[str, str]) -> None:
-    with _lock:
-        _falhas.pop(chave, None)

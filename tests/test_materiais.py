@@ -1,10 +1,5 @@
-from app.core.security import criar_token_acesso
 from app.features.materiais.models import Material
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def test_listar_exige_login(client):
@@ -13,14 +8,14 @@ def test_listar_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_listar_vazio(client, usuario_legado):
-    resposta = client.get("/api/materiais", headers=_auth_header(usuario_legado))
+def test_listar_vazio(client, usuario_assistente):
+    resposta = client.get("/api/materiais", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     assert resposta.json() == {"items": [], "total": 0}
 
 
-def test_listar_com_busca_por_descricao(client, db_session, usuario_legado, local_casa):
+def test_listar_com_busca_por_descricao(client, db_session, usuario_assistente, local_casa):
     db_session.add_all(
         [
             Material(descricao="Cadeira de rodas", situacao="Disponível", id_local=local_casa.id),
@@ -30,7 +25,7 @@ def test_listar_com_busca_por_descricao(client, db_session, usuario_legado, loca
     db_session.commit()
 
     resposta = client.get(
-        "/api/materiais", params={"busca": "cadeira"}, headers=_auth_header(usuario_legado)
+        "/api/materiais", params={"busca": "cadeira"}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
@@ -39,7 +34,7 @@ def test_listar_com_busca_por_descricao(client, db_session, usuario_legado, loca
     assert corpo["items"][0]["descricao"] == "Cadeira de rodas"
 
 
-def test_listar_apenas_disponiveis_emprestimo(client, db_session, usuario_legado, local_casa):
+def test_listar_apenas_disponiveis_emprestimo(client, db_session, usuario_assistente, local_casa):
     db_session.add_all(
         [
             Material(
@@ -58,7 +53,7 @@ def test_listar_apenas_disponiveis_emprestimo(client, db_session, usuario_legado
     resposta = client.get(
         "/api/materiais",
         params={"apenas_disponiveis_emprestimo": True},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 200
@@ -67,16 +62,16 @@ def test_listar_apenas_disponiveis_emprestimo(client, db_session, usuario_legado
     assert corpo["items"][0]["descricao"] == "Cadeira de rodas"
 
 
-def test_listar_nao_traz_inativo(client, db_session, usuario_legado, local_casa):
+def test_listar_nao_traz_inativo(client, db_session, usuario_assistente, local_casa):
     db_session.add(Material(descricao="Inutilizado", situacao="Inutilizado", id_local=local_casa.id, ativo=False))
     db_session.commit()
 
-    resposta = client.get("/api/materiais", headers=_auth_header(usuario_legado))
+    resposta = client.get("/api/materiais", headers=cabecalho(usuario_assistente))
 
     assert resposta.json()["total"] == 0
 
 
-def test_listar_traz_ativo_nulo(client, db_session, usuario_legado, local_casa):
+def test_listar_traz_ativo_nulo(client, db_session, usuario_assistente, local_casa):
     """`ativo` é opcional no legado (DEFAULT NULL) — não deve ser tratado
     como inativo."""
     material = Material(descricao="Sem status", situacao="Disponível", id_local=local_casa.id)
@@ -84,13 +79,13 @@ def test_listar_traz_ativo_nulo(client, db_session, usuario_legado, local_casa):
     db_session.add(material)
     db_session.commit()
 
-    resposta = client.get("/api/materiais", headers=_auth_header(usuario_legado))
+    resposta = client.get("/api/materiais", headers=cabecalho(usuario_assistente))
 
     assert resposta.json()["total"] == 1
 
 
-def test_criar_e_buscar_material(client, usuario_legado, local_casa):
-    headers = _auth_header(usuario_legado)
+def test_criar_e_buscar_material(client, usuario_assistente, local_casa):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/materiais",
         json={"descricao": "Muletas", "situacao": "Disponível", "id_local": local_casa.id},
@@ -104,8 +99,8 @@ def test_criar_e_buscar_material(client, usuario_legado, local_casa):
     assert resposta.json()["descricao"] == "Muletas"
 
 
-def test_inativar_material(client, usuario_legado, local_casa):
-    headers = _auth_header(usuario_legado)
+def test_inativar_material(client, usuario_assistente, local_casa):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/materiais",
         json={"descricao": "Cama hospitalar", "situacao": "Disponível", "id_local": local_casa.id},
@@ -120,13 +115,13 @@ def test_inativar_material(client, usuario_legado, local_casa):
     assert resposta.json()["total"] == 0
 
 
-def test_buscar_material_inexistente(client, usuario_legado):
-    resposta = client.get("/api/materiais/999", headers=_auth_header(usuario_legado))
+def test_buscar_material_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/materiais/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def test_alocar_material(client, db_session, usuario_legado, local_casa):
+def test_alocar_material(client, db_session, usuario_assistente, local_casa):
     from app.features.materiais_locais.models import MaterialLocal
 
     bazar = MaterialLocal(nome="Bazar")
@@ -134,7 +129,7 @@ def test_alocar_material(client, db_session, usuario_legado, local_casa):
     db_session.commit()
     db_session.refresh(bazar)
 
-    headers = _auth_header(usuario_legado)
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/materiais",
         json={"descricao": "Andador", "situacao": "Disponível", "id_local": local_casa.id},
@@ -153,8 +148,8 @@ def test_alocar_material(client, db_session, usuario_legado, local_casa):
     assert corpo["disponivel_emprestimo"] is False
 
 
-def test_alocar_material_inutilizado_e_rejeitado(client, usuario_legado, local_casa):
-    headers = _auth_header(usuario_legado)
+def test_alocar_material_inutilizado_e_rejeitado(client, usuario_assistente, local_casa):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/materiais",
         json={"descricao": "Cadeira", "situacao": "Disponível", "id_local": local_casa.id},
@@ -170,8 +165,8 @@ def test_alocar_material_inutilizado_e_rejeitado(client, usuario_legado, local_c
     assert resposta.status_code == 400
 
 
-def test_alocar_material_local_inexistente(client, usuario_legado, local_casa):
-    headers = _auth_header(usuario_legado)
+def test_alocar_material_local_inexistente(client, usuario_assistente, local_casa):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/materiais",
         json={"descricao": "Andador", "situacao": "Disponível", "id_local": local_casa.id},

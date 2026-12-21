@@ -1,12 +1,7 @@
 from datetime import date, datetime
 
-from app.core.security import criar_token_acesso
 from app.features.solicitacoes_cadastro.models import SolicitacaoCadastroPaciente
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def test_criar_solicitacao_nao_exige_login(client):
@@ -30,13 +25,13 @@ def test_listar_sem_token_retorna_401(client):
     assert resposta.status_code == 401
 
 
-def test_listar_com_token_retorna_pendentes(client, usuario_legado):
+def test_listar_com_token_retorna_pendentes(client, usuario_assistente):
     client.post(
         "/api/solicitacoes-cadastro",
         data={"nome": "Ana Maria Bona", "data_nascimento": "1990-01-01"},
     )
 
-    resposta = client.get("/api/solicitacoes-cadastro", headers=_auth_header(usuario_legado))
+    resposta = client.get("/api/solicitacoes-cadastro", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     corpo = resposta.json()
@@ -44,7 +39,7 @@ def test_listar_com_token_retorna_pendentes(client, usuario_legado):
     assert corpo["items"][0]["nome"] == "Ana Maria Bona"
 
 
-def test_listar_filtrado_por_busca(client, usuario_legado):
+def test_listar_filtrado_por_busca(client, usuario_assistente):
     client.post(
         "/api/solicitacoes-cadastro",
         data={"nome": "Ana Maria Bona", "data_nascimento": "1990-01-01"},
@@ -55,7 +50,7 @@ def test_listar_filtrado_por_busca(client, usuario_legado):
     )
 
     resposta = client.get(
-        "/api/solicitacoes-cadastro", params={"busca": "ana maria"}, headers=_auth_header(usuario_legado)
+        "/api/solicitacoes-cadastro", params={"busca": "ana maria"}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
@@ -64,7 +59,7 @@ def test_listar_filtrado_por_busca(client, usuario_legado):
     assert corpo["items"][0]["nome"] == "Ana Maria Bona"
 
 
-def test_aprovar_cria_pessoa_e_marca_situacao(client, db_session, usuario_legado):
+def test_aprovar_cria_pessoa_e_marca_situacao(client, db_session, usuario_assistente):
     resposta = client.post(
         "/api/solicitacoes-cadastro",
         data={
@@ -77,24 +72,24 @@ def test_aprovar_cria_pessoa_e_marca_situacao(client, db_session, usuario_legado
     solicitacao_id = resposta.json()["id"]
 
     resposta = client.post(
-        f"/api/solicitacoes-cadastro/{solicitacao_id}/aprovar", headers=_auth_header(usuario_legado)
+        f"/api/solicitacoes-cadastro/{solicitacao_id}/aprovar", headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
     corpo = resposta.json()
     assert corpo["situacao"] == "Aprovada"
     assert corpo["id_pessoa"] is not None
-    assert corpo["id_usuario_analise"] == usuario_legado.id
+    assert corpo["id_usuario_analise"] == usuario_assistente.id
 
     pessoa = client.get(
-        f"/api/pessoas/{corpo['id_pessoa']}", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{corpo['id_pessoa']}", headers=cabecalho(usuario_assistente)
     ).json()
     assert pessoa["nome"] == "Ana Maria Bona"
     assert pessoa["cpf"] == "12345678900"
     assert pessoa["telefone_principal"] == "(42) 99999-0000"
 
 
-def test_revogar_nao_cria_pessoa(client, usuario_legado):
+def test_revogar_nao_cria_pessoa(client, usuario_assistente):
     resposta = client.post(
         "/api/solicitacoes-cadastro",
         data={"nome": "Ana Maria Bona", "data_nascimento": "1990-01-01"},
@@ -102,7 +97,7 @@ def test_revogar_nao_cria_pessoa(client, usuario_legado):
     solicitacao_id = resposta.json()["id"]
 
     resposta = client.post(
-        f"/api/solicitacoes-cadastro/{solicitacao_id}/revogar", headers=_auth_header(usuario_legado)
+        f"/api/solicitacoes-cadastro/{solicitacao_id}/revogar", headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
@@ -111,24 +106,24 @@ def test_revogar_nao_cria_pessoa(client, usuario_legado):
     assert corpo["id_pessoa"] is None
 
 
-def test_aprovar_solicitacao_ja_analisada_retorna_409(client, usuario_legado):
+def test_aprovar_solicitacao_ja_analisada_retorna_409(client, usuario_assistente):
     resposta = client.post(
         "/api/solicitacoes-cadastro",
         data={"nome": "Ana Maria Bona", "data_nascimento": "1990-01-01"},
     )
     solicitacao_id = resposta.json()["id"]
-    client.post(f"/api/solicitacoes-cadastro/{solicitacao_id}/revogar", headers=_auth_header(usuario_legado))
+    client.post(f"/api/solicitacoes-cadastro/{solicitacao_id}/revogar", headers=cabecalho(usuario_assistente))
 
     resposta = client.post(
-        f"/api/solicitacoes-cadastro/{solicitacao_id}/aprovar", headers=_auth_header(usuario_legado)
+        f"/api/solicitacoes-cadastro/{solicitacao_id}/aprovar", headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 409
 
 
-def test_aprovar_solicitacao_inexistente_retorna_404(client, usuario_legado):
+def test_aprovar_solicitacao_inexistente_retorna_404(client, usuario_assistente):
     resposta = client.post(
-        "/api/solicitacoes-cadastro/999/aprovar", headers=_auth_header(usuario_legado)
+        "/api/solicitacoes-cadastro/999/aprovar", headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 404

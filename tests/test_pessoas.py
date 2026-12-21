@@ -1,16 +1,11 @@
 from datetime import date
 
-from app.core.security import criar_token_acesso
 from app.features.pessoas.models import Pessoa
+from tests.caaf import cabecalho
 
 
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
-
-
-def test_listar_vazio(client, usuario_legado):
-    resposta = client.get("/api/pessoas", headers=_auth_header(usuario_legado))
+def test_listar_vazio(client, usuario_assistente):
+    resposta = client.get("/api/pessoas", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     assert resposta.json() == {"items": [], "total": 0}
@@ -22,7 +17,7 @@ def test_listar_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_listar_com_busca_por_nome(client, db_session, usuario_legado):
+def test_listar_com_busca_por_nome(client, db_session, usuario_assistente):
     db_session.add_all(
         [
             Pessoa(
@@ -42,7 +37,7 @@ def test_listar_com_busca_por_nome(client, db_session, usuario_legado):
     db_session.commit()
 
     resposta = client.get(
-        "/api/pessoas", params={"busca": "maria"}, headers=_auth_header(usuario_legado)
+        "/api/pessoas", params={"busca": "maria"}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
@@ -51,7 +46,7 @@ def test_listar_com_busca_por_nome(client, db_session, usuario_legado):
     assert corpo["items"][0]["nome"] == "Maria da Silva"
 
 
-def test_listar_nao_traz_pessoa_inativa(client, db_session, usuario_legado):
+def test_listar_nao_traz_pessoa_inativa(client, db_session, usuario_assistente):
     db_session.add(
         Pessoa(
             nome="Pessoa Inativa",
@@ -62,12 +57,12 @@ def test_listar_nao_traz_pessoa_inativa(client, db_session, usuario_legado):
     )
     db_session.commit()
 
-    resposta = client.get("/api/pessoas", headers=_auth_header(usuario_legado))
+    resposta = client.get("/api/pessoas", headers=cabecalho(usuario_assistente))
 
     assert resposta.json()["total"] == 0
 
 
-def test_listar_com_busca_por_cpf(client, db_session, usuario_legado):
+def test_listar_com_busca_por_cpf(client, db_session, usuario_assistente):
     db_session.add_all(
         [
             Pessoa(
@@ -87,7 +82,7 @@ def test_listar_com_busca_por_cpf(client, db_session, usuario_legado):
     db_session.commit()
 
     resposta = client.get(
-        "/api/pessoas", params={"busca": "2222"}, headers=_auth_header(usuario_legado)
+        "/api/pessoas", params={"busca": "2222"}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
@@ -102,7 +97,7 @@ def test_criar_pessoa_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_criar_e_buscar_pessoa(client, usuario_legado):
+def test_criar_e_buscar_pessoa(client, usuario_assistente):
     resposta = client.post(
         "/api/pessoas",
         json={
@@ -110,18 +105,18 @@ def test_criar_e_buscar_pessoa(client, usuario_legado):
             "cpf": "33333333333",
             "data_nascimento": "1995-03-20",
         },
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     assert resposta.status_code == 201
     pessoa_id = resposta.json()["id"]
 
-    resposta = client.get(f"/api/pessoas/{pessoa_id}", headers=_auth_header(usuario_legado))
+    resposta = client.get(f"/api/pessoas/{pessoa_id}", headers=cabecalho(usuario_assistente))
     assert resposta.status_code == 200
     assert resposta.json()["nome"] == "Ana Paula"
     assert resposta.json()["telefone_principal"] is None
 
 
-def test_criar_pessoa_com_contatos_aninhados(client, usuario_legado):
+def test_criar_pessoa_com_contatos_aninhados(client, usuario_assistente):
     resposta = client.post(
         "/api/pessoas",
         json={
@@ -132,14 +127,14 @@ def test_criar_pessoa_com_contatos_aninhados(client, usuario_legado):
                 {"numero": "42988880000", "nome_contato": "Vizinha"},
             ],
         },
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     assert resposta.status_code == 201
     pessoa_id = resposta.json()["id"]
     assert resposta.json()["telefone_principal"] == "42999990000"
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa_id}/contatos", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{pessoa_id}/contatos", headers=cabecalho(usuario_assistente)
     )
     assert resposta.status_code == 200
     contatos = resposta.json()
@@ -147,7 +142,7 @@ def test_criar_pessoa_com_contatos_aninhados(client, usuario_legado):
     assert {c["numero"] for c in contatos} == {"42999990000", "42988880000"}
 
 
-def test_criar_pessoa_com_composicao_familiar_aninhada(client, usuario_legado):
+def test_criar_pessoa_com_composicao_familiar_aninhada(client, usuario_assistente):
     resposta = client.post(
         "/api/pessoas",
         json={
@@ -157,13 +152,13 @@ def test_criar_pessoa_com_composicao_familiar_aninhada(client, usuario_legado):
                 {"nome": "Pedro Souza", "grau_parentesco": "Filho", "idade": "5 anos"}
             ],
         },
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     assert resposta.status_code == 201
     pessoa_id = resposta.json()["id"]
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa_id}/composicao-familiar", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{pessoa_id}/composicao-familiar", headers=cabecalho(usuario_assistente)
     )
     assert resposta.status_code == 200
     membros = resposta.json()
@@ -183,7 +178,7 @@ def test_criar_pessoa_com_composicao_familiar_sem_token_retorna_401(client):
     assert resposta.status_code == 401
 
 
-def test_criar_pessoa_com_composicao_familiar_perfil_errado_retorna_403(client, usuario_migrado):
+def test_criar_pessoa_com_composicao_familiar_perfil_errado_retorna_403(client, usuario_geral):
     resposta = client.post(
         "/api/pessoas",
         json={
@@ -191,13 +186,13 @@ def test_criar_pessoa_com_composicao_familiar_perfil_errado_retorna_403(client, 
             "data_nascimento": "1991-01-01",
             "composicao_familiar": [{"nome": "Filho", "grau_parentesco": "Filho"}],
         },
-        headers=_auth_header(usuario_migrado),
+        headers=cabecalho(usuario_geral),
     )
     assert resposta.status_code == 403
 
 
-def test_contatos_de_pessoa(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_contatos_de_pessoa(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     pessoa_id = client.post(
         "/api/pessoas", json={"nome": "Beatriz", "data_nascimento": "1980-01-01"}, headers=headers
     ).json()["id"]
@@ -236,8 +231,8 @@ def test_contatos_de_pessoa(client, usuario_legado):
     assert len(resposta.json()) == 1
 
 
-def test_contato_de_pessoa_inexistente(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_contato_de_pessoa_inexistente(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     pessoa_id = client.post(
         "/api/pessoas", json={"nome": "Carla", "data_nascimento": "1980-01-01"}, headers=headers
     ).json()["id"]
@@ -251,42 +246,42 @@ def test_contato_de_pessoa_inexistente(client, usuario_legado):
     assert resposta.status_code == 404
 
 
-def test_buscar_pessoa_inexistente(client, usuario_legado):
-    resposta = client.get("/api/pessoas/999", headers=_auth_header(usuario_legado))
+def test_buscar_pessoa_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/pessoas/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def _criar_pessoa(client, usuario_legado, nome: str = "Foto Teste") -> int:
+def _criar_pessoa(client, usuario_assistente, nome: str = "Foto Teste") -> int:
     resposta = client.post(
         "/api/pessoas",
         json={"nome": nome, "data_nascimento": "1990-01-01"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     return resposta.json()["id"]
 
 
-def test_pessoa_sem_foto_tem_tem_foto_falso(client, usuario_legado):
-    pessoa_id = _criar_pessoa(client, usuario_legado)
+def test_pessoa_sem_foto_tem_tem_foto_falso(client, usuario_assistente):
+    pessoa_id = _criar_pessoa(client, usuario_assistente)
 
-    resposta = client.get(f"/api/pessoas/{pessoa_id}", headers=_auth_header(usuario_legado))
+    resposta = client.get(f"/api/pessoas/{pessoa_id}", headers=cabecalho(usuario_assistente))
 
     assert resposta.json()["tem_foto"] is False
 
 
-def test_obter_foto_inexistente_retorna_404(client, usuario_legado):
-    pessoa_id = _criar_pessoa(client, usuario_legado)
+def test_obter_foto_inexistente_retorna_404(client, usuario_assistente):
+    pessoa_id = _criar_pessoa(client, usuario_assistente)
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa_id}/foto", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{pessoa_id}/foto", headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 404
 
 
-def test_salvar_e_obter_foto(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
-    pessoa_id = _criar_pessoa(client, usuario_legado)
+def test_salvar_e_obter_foto(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
+    pessoa_id = _criar_pessoa(client, usuario_assistente)
     conteudo = b"conteudo-fake-de-imagem"
 
     resposta = client.put(
@@ -303,34 +298,34 @@ def test_salvar_e_obter_foto(client, usuario_legado):
     assert resposta.content == conteudo
 
 
-def test_salvar_foto_formato_nao_suportado(client, usuario_legado):
-    pessoa_id = _criar_pessoa(client, usuario_legado)
+def test_salvar_foto_formato_nao_suportado(client, usuario_assistente):
+    pessoa_id = _criar_pessoa(client, usuario_assistente)
 
     resposta = client.put(
         f"/api/pessoas/{pessoa_id}/foto",
         files={"arquivo": ("foto.gif", b"abc", "image/gif")},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 400
 
 
-def test_salvar_foto_maior_que_limite(client, usuario_legado):
-    pessoa_id = _criar_pessoa(client, usuario_legado)
+def test_salvar_foto_maior_que_limite(client, usuario_assistente):
+    pessoa_id = _criar_pessoa(client, usuario_assistente)
     conteudo_grande = b"a" * (5 * 1024 * 1024 + 1)
 
     resposta = client.put(
         f"/api/pessoas/{pessoa_id}/foto",
         files={"arquivo": ("foto.jpg", conteudo_grande, "image/jpeg")},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 400
 
 
-def test_remover_foto(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
-    pessoa_id = _criar_pessoa(client, usuario_legado)
+def test_remover_foto(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
+    pessoa_id = _criar_pessoa(client, usuario_assistente)
     client.put(
         f"/api/pessoas/{pessoa_id}/foto",
         files={"arquivo": ("foto.jpg", b"conteudo", "image/jpeg")},

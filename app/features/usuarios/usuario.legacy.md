@@ -10,46 +10,39 @@ Origem (Delphi — abrigo-legacy):
   (varchar(60)), `login` (varchar(60)), `senha` (varchar(60)), `ativo`
   (varchar(3) 'Sim'/'Não'), `perfil` (varchar(20)).
 
-## Achados de segurança importantes
+## Achados de segurança do legado
 
 1. **Senha em texto plano, sem nenhum hash** (`untFrmLogin.pas`,
-   `ValidaUsuario`). A coluna `senha` guarda a senha literal — confirmado nos
-   dados reais do dump (ex.: senhas iguais ao login, como `'bazar'`/`'bazar'`
-   ou `'cinthia'`/`'cinthia'`).
-2. **A query de login nunca checa `ativo`.** Um usuário desativado
-   (`ativo = 'Não'`, existe pelo menos um caso real no dump) ainda consegue
-   logar no sistema legado — a coluna existe, mas não é usada na
-   autenticação. **Corrigido deliberadamente no sistema novo**:
-   `app/features/auth/service.py` rejeita login se `usuario.ativo` for falso.
+   `ValidaUsuario`). A coluna `senha` guardava a senha literal.
+2. **A query de login nunca checava `ativo`.** Um usuário desativado
+   continuava entrando.
 
-## Estratégia de migração de senha
+## O que mudou de propósito
 
-Não é possível (nem seria seguro) trocar a verificação para hash de um dia
-para o outro — isso invalidaria a senha de todo mundo de uma vez. Em vez
-disso, o schema novo já nasce com as duas colunas (`senha` e `senha_hash`,
-ver `alembic/versions/0001_estrutura_inicial.py`) e no login
-(`app/features/auth/service.py`):
+O login próprio foi retirado em 21/12/2026: login, senha e perfil são do CAAF.
 
-- Se `senha_hash` já existe, valida por bcrypt.
-- Se não existe, valida contra `senha` (texto plano, comportamento idêntico
-  ao legado) e, se bater, **gera o hash na hora, grava em `senha_hash` e
-  limpa `senha`** (lazy migration no primeiro login).
+- Todos os usuários são recriados no CAAF. Nenhum login, senha ou perfil
+  antigo é migrado.
+- As linhas antigas ficam, sem dar acesso, porque estadias, empréstimos,
+  contratos, históricos e solicitações apontam para elas.
+- Quem entra pelo CAAF ganha uma linha nova, só com nome e `caaf_id`
+  (`app/features/usuarios/service.py`). `login`, `perfil` e senhas ficam vazios.
+- Nada dos usuários antigos é mantido, nem o nome, e não há ligação entre
+  usuário antigo e novo. Registro antigo aparece como "Usuário antigo"
+  (`Usuario.nome_exibido`); registro novo, com o nome da pessoa no CAAF.
+- O autor do histórico é sempre o usuário do login, não o `id_usuario`
+  enviado pela tela.
 
-Depois que todos os usuários ativos tiverem logado ao menos uma vez no
-sistema novo, uma migração futura pode dropar a coluna `senha` — só fazer
-isso depois de confirmar (via `SELECT`) que não sobrou nenhum registro com
-`senha_hash IS NULL AND ativo = true`.
+Limpeza, em etapa à parte: com o login novo em uso, backup feito e confirmação
+do responsável, apagar nome, login, senha, `senha_hash` e perfil das linhas com
+`caaf_id` vazio. As linhas ficam, porque os registros apontam para elas.
 
-**Não espere o login de cada um para isso acontecer.** Logo após o ETL do
-MySQL legado, rode `python -m app.scripts.hash_senhas_pendentes --confirmar`
-para hashear em lote toda senha em texto plano de uma vez — não faz sentido
-deixar senha real em texto plano no banco só esperando cada pessoa logar.
+As senhas antigas em texto plano não servem mais para entrar, mas continuam
+sendo dado sensível: depois do ETL, rode
+`python -m app.scripts.hash_senhas_pendentes --confirmar`.
 
 ## Tipo:
-- Suporte/infraestrutura (não é uma rotina de cadastro do domínio do
-  atendimento, mas afeta login)
+- Suporte/infraestrutura (autor dos registros)
 
 ## Status:
-- Mapeado com campos reais (incluindo `ativo`, confirmado no dump). Model em
-  `app/features/usuarios/models.py`. Endpoint de login usa a estratégia
-  acima e bloqueia usuário inativo.
+- Migrado para o login do CAAF.

@@ -41,7 +41,7 @@ familiar, diagnóstico médico, benefícios sociais). `CasaApoio.txt`
 assistente social, mas isso nunca foi implementado.
 
 **Implementado no sistema novo:** `app/features/auth/dependencies.py`
-ganhou `usuario_atual` (decodifica o JWT emitido em `POST /api/auth/login`
+ganhou `usuario_atual` (confere o token do CAAF; antes, o JWT do login próprio —
 e carrega o `Usuario`) e `exigir_perfil(*perfis)` (dependência FastAPI que
 retorna 403 se `Usuario.perfil` não estiver na lista). O router de
 `avaliacao_social` inteiro usa `dependencies=[Depends(exigir_perfil(

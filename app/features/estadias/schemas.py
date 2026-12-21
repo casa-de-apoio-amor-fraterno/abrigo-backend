@@ -71,7 +71,7 @@ class EstadiaEncerrarRequest(BaseModel):
     # Opcional só pra não quebrar chamadas existentes que ainda não mandam
     # esse campo — sem ele, o encerramento não fica registrado no
     # histórico (ver `EstadiaHistorico`/`service.encerrar`), mas o resto do
-    # fluxo funciona normalmente.
+    # fluxo funciona normalmente. O autor gravado é sempre o usuário do login.
     id_usuario: int | None = None
 
 
@@ -93,6 +93,7 @@ class EstadiaResponse(EstadiaBase):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    nome_usuario: str
     ativo: bool | None
 
 
@@ -102,6 +103,7 @@ class EstadiaHistoricoResponse(BaseModel):
     id: int
     id_estadia: int
     id_usuario: int
+    nome_usuario: str
     tipo: str
     observacao: str
     data_cadastro: datetime

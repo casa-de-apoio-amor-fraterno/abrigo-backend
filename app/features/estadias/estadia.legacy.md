@@ -201,6 +201,9 @@ legado, feature nova.
   foi informado no corpo (`EstadiaEncerrarRequest.id_usuario`, opcional —
   ver nota abaixo).
 
+O autor de cada evento é o usuário do login (desde 21/12/2026), não o
+`id_usuario` enviado pela tela.
+
 **Por que `id_usuario` é opcional em `EstadiaEncerrarRequest`:** esse
 endpoint já tinha chamadores em produção (frontend) sem esse campo antes
 desta feature existir. Tornar obrigatório quebraria quem ainda não foi

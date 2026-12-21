@@ -1,7 +1,7 @@
 from datetime import date
 
-from app.core.security import criar_token_acesso
 from app.features.pessoas.models import Pessoa
+from tests.caaf import cabecalho
 
 
 def _criar_pessoa(db_session) -> Pessoa:
@@ -12,11 +12,6 @@ def _criar_pessoa(db_session) -> Pessoa:
     return pessoa
 
 
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
-
-
 def test_listar_sem_token_retorna_401(client, db_session):
     pessoa = _criar_pessoa(db_session)
 
@@ -25,67 +20,67 @@ def test_listar_sem_token_retorna_401(client, db_session):
     assert resposta.status_code == 401
 
 
-def test_listar_com_qualquer_perfil_retorna_200(client, db_session, usuario_migrado):
+def test_listar_com_qualquer_perfil_retorna_200(client, db_session, usuario_geral):
     # Diferente de avaliacao_social, composicao_familiar não é restrita a
     # perfil "Assistente Social" — qualquer usuário autenticado acessa.
     pessoa = _criar_pessoa(db_session)
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa.id}/composicao-familiar", headers=_auth_header(usuario_migrado)
+        f"/api/pessoas/{pessoa.id}/composicao-familiar", headers=cabecalho(usuario_geral)
     )
 
     assert resposta.status_code == 200
 
 
-def test_criar_listar_e_remover_membro(client, db_session, usuario_legado):
+def test_criar_listar_e_remover_membro(client, db_session, usuario_assistente):
     pessoa = _criar_pessoa(db_session)
 
     resposta = client.post(
         f"/api/pessoas/{pessoa.id}/composicao-familiar",
         json={"nome": "Josiane", "grau_parentesco": "Filha", "idade": "5 meses"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     assert resposta.status_code == 201
     membro_id = resposta.json()["id"]
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa.id}/composicao-familiar", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{pessoa.id}/composicao-familiar", headers=cabecalho(usuario_assistente)
     )
     assert resposta.status_code == 200
     assert len(resposta.json()) == 1
 
     resposta = client.delete(
         f"/api/pessoas/{pessoa.id}/composicao-familiar/{membro_id}",
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     assert resposta.status_code == 204
 
     resposta = client.get(
-        f"/api/pessoas/{pessoa.id}/composicao-familiar", headers=_auth_header(usuario_legado)
+        f"/api/pessoas/{pessoa.id}/composicao-familiar", headers=cabecalho(usuario_assistente)
     )
     assert resposta.json() == []
 
 
-def test_atualizar_membro(client, db_session, usuario_legado):
+def test_atualizar_membro(client, db_session, usuario_assistente):
     pessoa = _criar_pessoa(db_session)
     resposta = client.post(
         f"/api/pessoas/{pessoa.id}/composicao-familiar",
         json={"nome": "Josiane", "grau_parentesco": "Filha"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     membro_id = resposta.json()["id"]
 
     resposta = client.put(
         f"/api/pessoas/{pessoa.id}/composicao-familiar/{membro_id}",
         json={"nome": "Josiane", "grau_parentesco": "Filha", "ocupacao": "Estudante"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 200
     assert resposta.json()["ocupacao"] == "Estudante"
 
 
-def test_remover_membro_de_outra_pessoa_retorna_404(client, db_session, usuario_legado):
+def test_remover_membro_de_outra_pessoa_retorna_404(client, db_session, usuario_assistente):
     pessoa_1 = _criar_pessoa(db_session)
     pessoa_2 = Pessoa(nome="João Souza", data_nascimento=date(1985, 5, 5), data_cadastro=date.today())
     db_session.add(pessoa_2)
@@ -95,13 +90,13 @@ def test_remover_membro_de_outra_pessoa_retorna_404(client, db_session, usuario_
     resposta = client.post(
         f"/api/pessoas/{pessoa_1.id}/composicao-familiar",
         json={"nome": "Josiane", "grau_parentesco": "Filha"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
     membro_id = resposta.json()["id"]
 
     resposta = client.delete(
         f"/api/pessoas/{pessoa_2.id}/composicao-familiar/{membro_id}",
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 404

@@ -26,7 +26,7 @@ def _valor_bruto_no_banco(db_session, tabela: str, coluna: str, id_coluna: str, 
 def test_estadia_situacao_e_tipo_pessoa_gravam_valor_nao_nome(db_session):
     pessoa = Pessoa(nome="Maria da Silva", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
     quarto = Quarto(numero="11", leito=4)
-    usuario = Usuario(login="joana", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=101, nome="Joana", perfil="geral")
     db_session.add_all([pessoa, quarto, usuario])
     db_session.commit()
 

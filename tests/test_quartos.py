@@ -1,15 +1,15 @@
 from datetime import date, datetime
 
-from app.core.security import criar_token_acesso
-from app.features.estadias.models import Estadia, EstadiaAcompanhante, SituacaoEstadia, TipoPessoaEstadia
+from app.features.estadias.models import (
+    Estadia,
+    EstadiaAcompanhante,
+    SituacaoEstadia,
+    TipoPessoaEstadia,
+)
 from app.features.pessoas.models import Pessoa
 from app.features.quartos.models import Quarto
 from app.features.usuarios.models import Usuario
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def test_listar_exige_login(client):
@@ -18,14 +18,14 @@ def test_listar_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_listar_vazio(client, usuario_legado):
-    resposta = client.get("/api/quartos", headers=_auth_header(usuario_legado))
+def test_listar_vazio(client, usuario_assistente):
+    resposta = client.get("/api/quartos", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     assert resposta.json() == []
 
 
-def test_listar_nao_traz_inativo_por_padrao(client, db_session, usuario_legado):
+def test_listar_nao_traz_inativo_por_padrao(client, db_session, usuario_assistente):
     db_session.add_all(
         [
             Quarto(numero="11", leito=4, ativo=True),
@@ -34,7 +34,7 @@ def test_listar_nao_traz_inativo_por_padrao(client, db_session, usuario_legado):
     )
     db_session.commit()
 
-    resposta = client.get("/api/quartos", headers=_auth_header(usuario_legado))
+    resposta = client.get("/api/quartos", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 200
     corpo = resposta.json()
@@ -42,7 +42,7 @@ def test_listar_nao_traz_inativo_por_padrao(client, db_session, usuario_legado):
     assert corpo[0]["numero"] == "11"
 
 
-def test_listar_todos_com_apenas_ativos_false(client, db_session, usuario_legado):
+def test_listar_todos_com_apenas_ativos_false(client, db_session, usuario_assistente):
     db_session.add_all(
         [
             Quarto(numero="11", leito=4, ativo=True),
@@ -52,15 +52,15 @@ def test_listar_todos_com_apenas_ativos_false(client, db_session, usuario_legado
     db_session.commit()
 
     resposta = client.get(
-        "/api/quartos", params={"apenas_ativos": False}, headers=_auth_header(usuario_legado)
+        "/api/quartos", params={"apenas_ativos": False}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 200
     assert len(resposta.json()) == 2
 
 
-def test_criar_e_buscar_quarto(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_criar_e_buscar_quarto(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post(
         "/api/quartos",
         json={"descricao": "Cadeirante", "numero": "16", "leito": 2},
@@ -77,8 +77,8 @@ def test_criar_e_buscar_quarto(client, usuario_legado):
     assert corpo["ativo"] is True
 
 
-def test_atualizar_quarto(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_atualizar_quarto(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post("/api/quartos", json={"numero": "20", "leito": 2}, headers=headers)
     quarto_id = resposta.json()["id"]
 
@@ -93,8 +93,8 @@ def test_atualizar_quarto(client, usuario_legado):
     assert resposta.json()["descricao"] == "Reformado"
 
 
-def test_inativar_quarto(client, usuario_legado):
-    headers = _auth_header(usuario_legado)
+def test_inativar_quarto(client, usuario_assistente):
+    headers = cabecalho(usuario_assistente)
     resposta = client.post("/api/quartos", json={"numero": "21", "leito": 2}, headers=headers)
     quarto_id = resposta.json()["id"]
 
@@ -105,25 +105,25 @@ def test_inativar_quarto(client, usuario_legado):
     assert resposta.json() == []
 
 
-def test_buscar_quarto_inexistente(client, usuario_legado):
-    resposta = client.get("/api/quartos/999", headers=_auth_header(usuario_legado))
+def test_buscar_quarto_inexistente(client, usuario_assistente):
+    resposta = client.get("/api/quartos/999", headers=cabecalho(usuario_assistente))
 
     assert resposta.status_code == 404
 
 
-def test_atualizar_quarto_inexistente(client, usuario_legado):
+def test_atualizar_quarto_inexistente(client, usuario_assistente):
     resposta = client.put(
-        "/api/quartos/999", json={"numero": "1", "leito": 1}, headers=_auth_header(usuario_legado)
+        "/api/quartos/999", json={"numero": "1", "leito": 1}, headers=cabecalho(usuario_assistente)
     )
 
     assert resposta.status_code == 404
 
 
-def test_criar_quarto_rejeita_leito_nao_numerico(client, usuario_legado):
+def test_criar_quarto_rejeita_leito_nao_numerico(client, usuario_assistente):
     resposta = client.post(
         "/api/quartos",
         json={"numero": "22", "leito": "2 leitos"},
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 422
@@ -135,7 +135,7 @@ def test_listar_ocupacao(client, db_session):
     # duas (mais antigas, provavelmente esquecidas sem finalizar) viram
     # pendentes_revisao.
     pessoa = Pessoa(nome="Maria da Silva", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())
-    usuario = Usuario(login="joana", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=101, nome="Joana", perfil="geral")
     quarto_com_excedente = Quarto(numero="11", leito=1, ativo=True)
     quarto_vazio = Quarto(numero="12", leito=3, ativo=True)
     quarto_inativo = Quarto(numero="99", leito=1, ativo=False)
@@ -180,7 +180,7 @@ def test_listar_ocupacao(client, db_session):
     )
     db_session.commit()
 
-    resposta = client.get("/api/quartos/ocupacao", headers=_auth_header(usuario))
+    resposta = client.get("/api/quartos/ocupacao", headers=cabecalho(usuario))
 
     assert resposta.status_code == 200
     corpo = {q["numero"]: q for q in resposta.json()}
@@ -206,7 +206,7 @@ def test_listar_ocupacao_com_acompanhante_ocupando_leito(client, db_session):
     acompanhante_pessoa = Pessoa(
         nome="José da Silva", data_nascimento=date(1988, 5, 20), data_cadastro=date.today()
     )
-    usuario = Usuario(login="joana2", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=102, nome="Joana", perfil="geral")
     quarto = Quarto(numero="30", leito=2, ativo=True)
     db_session.add_all([paciente, acompanhante_pessoa, usuario, quarto])
     db_session.commit()
@@ -236,7 +236,7 @@ def test_listar_ocupacao_com_acompanhante_ocupando_leito(client, db_session):
     db_session.add(vinculo)
     db_session.commit()
 
-    resposta = client.get("/api/quartos/ocupacao", headers=_auth_header(usuario))
+    resposta = client.get("/api/quartos/ocupacao", headers=cabecalho(usuario))
 
     assert resposta.status_code == 200
     quarto_30 = next(q for q in resposta.json() if q["numero"] == "30")
@@ -254,7 +254,7 @@ def test_listar_ocupacao_com_titular_tipo_acompanhante(client, db_session):
     # EstadiaAcompanhante.ocupa_leito) também deve vir marcada
     # `acompanhante=True`, pro front colorir o leito igual.
     pessoa = Pessoa(nome="Ana Souza", data_nascimento=date(1985, 4, 10), data_cadastro=date.today())
-    usuario = Usuario(login="joana3", nome="Joana", perfil="geral", senha="123456")
+    usuario = Usuario(caaf_id=103, nome="Joana", perfil="geral")
     quarto = Quarto(numero="40", leito=2, ativo=True)
     db_session.add_all([pessoa, usuario, quarto])
     db_session.commit()
@@ -274,7 +274,7 @@ def test_listar_ocupacao_com_titular_tipo_acompanhante(client, db_session):
     )
     db_session.commit()
 
-    resposta = client.get("/api/quartos/ocupacao", headers=_auth_header(usuario))
+    resposta = client.get("/api/quartos/ocupacao", headers=cabecalho(usuario))
 
     assert resposta.status_code == 200
     quarto_40 = next(q for q in resposta.json() if q["numero"] == "40")

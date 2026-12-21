@@ -3,26 +3,34 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
+USUARIO_ANTIGO = "Usuário antigo"
+
 
 class Usuario(Base):
-    """Mapeia a tabela `usuario` (schema confirmado no dump de produção
-    `sgf_abrigo`, MySQL 5.5 — ver docs/migracao-postgres.md).
+    """Autor dos registros do Abrigo. O login, a senha e o perfil são do CAAF.
 
-    `senha` é o campo legado em texto plano (ver `usuario.legacy.md`);
-    `senha_hash` é a coluna nova, usada assim que o usuário loga pela
-    primeira vez no sistema novo.
+    Há dois tipos de linha:
+    - antigas, do sistema legado (`caaf_id` vazio): ficam só porque os
+      registros apontam para elas. Aparecem como "Usuário antigo";
+    - do CAAF (`caaf_id` preenchido): criadas no primeiro acesso, só com o nome.
+
+    `login`, `perfil`, `ativo`, `senha` e `senha_hash` são das linhas antigas e
+    não dão acesso a nada. Ver `usuario.legacy.md`.
     """
 
     __tablename__ = "usuario"
 
     id: Mapped[int] = mapped_column("id_usuario", primary_key=True)
-    login: Mapped[str] = mapped_column(String(60), unique=True)
-    nome: Mapped[str] = mapped_column(String(60))
-    perfil: Mapped[str] = mapped_column(String(20))
+    caaf_id: Mapped[int | None] = mapped_column(unique=True)
+    nome: Mapped[str] = mapped_column(String(100))
+
+    login: Mapped[str | None] = mapped_column(String(60), unique=True)
+    perfil: Mapped[str | None] = mapped_column(String(20))
     ativo: Mapped[bool] = mapped_column(default=True)
-
-    # Legado — texto plano, mantido só até todo usuário logar ao menos uma vez.
     senha: Mapped[str | None] = mapped_column(String(60), nullable=True)
-
-    # Novo — hash bcrypt, preenchido no primeiro login bem-sucedido.
     senha_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    @property
+    def nome_exibido(self) -> str:
+        """O nome de quem é do sistema legado não sai na API (decisão de 21/12/2026)."""
+        return USUARIO_ANTIGO if self.caaf_id is None else self.nome

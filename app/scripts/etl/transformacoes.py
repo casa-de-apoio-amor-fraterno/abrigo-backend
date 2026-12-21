@@ -214,8 +214,8 @@ def transformar_quarto(linha: dict) -> dict:
 
 
 def transformar_usuario(linha: dict) -> dict:
-    """`senha` migra como texto plano — o backend já trata isso (login com
-    migração preguiçosa pro hash). Rodar
+    """`senha` migra como texto plano, só como histórico (o login é do
+    CAAF). Rodar
     `python -m app.scripts.hash_senhas_pendentes --confirmar` logo depois
     do ETL pra não deixar texto plano no banco novo (ver
     docs/migracao-postgres.md)."""

@@ -5,7 +5,7 @@ from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.features.auth.dependencies import usuario_atual
+from app.features.auth.dependencies import UsuarioLogado, usuario_atual
 from app.features.pessoas.service import FotoInvalida
 from app.features.solicitacoes_cadastro import service
 from app.features.solicitacoes_cadastro.models import SituacaoSolicitacaoCadastro
@@ -13,7 +13,6 @@ from app.features.solicitacoes_cadastro.schemas import (
     SolicitacaoCadastroResponse,
     SolicitacaoCadastroResumoResponse,
 )
-from app.features.usuarios.models import Usuario
 
 router = APIRouter()
 
@@ -70,7 +69,7 @@ def obter_foto(solicitacao_id: int, db: Session = Depends(get_db)) -> Response:
 @router.post("/{solicitacao_id}/aprovar", response_model=SolicitacaoCadastroResponse)
 def aprovar(
     solicitacao_id: int,
-    usuario: Usuario = Depends(usuario_atual),
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> SolicitacaoCadastroResponse:
     solicitacao = service.buscar(db, solicitacao_id)
@@ -86,7 +85,7 @@ def aprovar(
 @router.post("/{solicitacao_id}/revogar", response_model=SolicitacaoCadastroResponse)
 def revogar(
     solicitacao_id: int,
-    usuario: Usuario = Depends(usuario_atual),
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> SolicitacaoCadastroResponse:
     solicitacao = service.buscar(db, solicitacao_id)

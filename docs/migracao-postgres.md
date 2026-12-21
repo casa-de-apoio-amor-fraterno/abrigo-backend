@@ -91,20 +91,16 @@ própria aplicação pra escrever no Postgres alvo.
      `material`, `estadia`, `emprestimo` e os campos Sim/Não de
      `avaliacao_social` — exceto `casos_cancer_familia`, que é `text` no
      legado, não `varchar(3)`, e fica como string).
-   - **`usuario.senha`** migra como está (texto plano) — o backend já trata
-     isso (`app/features/auth/service.py`, migração "preguiçosa" pro hash no
-     primeiro login). Não expor esse texto plano em lugar nenhum além do
+   - **`usuario.senha`** migra como está (texto plano), só como histórico: o
+     login é do CAAF e ela não dá acesso. Não expor esse texto plano em lugar nenhum além do
      banco.
 4. Validar contagens de linha e uma amostra de registros por tabela antes de
    considerar a migração concluída (o script imprime a contagem por tabela
    mesmo em dry-run).
 5. Rodar de novo com `--confirmar` pra gravar de verdade.
 6. **Rodar `python -m app.scripts.hash_senhas_pendentes --confirmar` logo em
-   seguida.** O login já migra senha de texto plano pra hash sozinho, mas só
-   no primeiro acesso de cada usuário — sem esse passo, toda senha
-   importada do MySQL fica em texto plano no Postgres até cada pessoa
-   logar. Não faz sentido esperar: hashear tudo em lote assim que os dados
-   chegam elimina esse texto plano de uma vez.
+   seguida.** Sem esse passo, toda senha importada do MySQL fica em texto
+   plano no Postgres.
 7. Só depois de validado: repetir o processo contra o dump/produção de
    verdade, num Postgres que vai ser o definitivo.
 

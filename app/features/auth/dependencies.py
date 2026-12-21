@@ -1,34 +1,54 @@
+from dataclasses import dataclass
+
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.core.security import decodificar_token
-from app.features.usuarios.models import Usuario
+from app.features.auth.token import SETOR, CaafIndisponivel, TokenInvalido, ler_token
+from app.features.usuarios import service as usuarios_service
+
+# Perfis do setor `abrigo`, definidos no CAAF (features/setores/perfis.py).
+GERAL = "geral"
+ASSISTENTE_SOCIAL = "assistente_social"
 
 _esquema_bearer = HTTPBearer(auto_error=False)
+
+
+@dataclass(frozen=True)
+class UsuarioLogado:
+    # Id da tabela `usuario` do Abrigo, não o do CAAF: é ele que os
+    # registros guardam em `id_usuario`.
+    id: int
+    nome: str
+    # Vem sempre do token; a coluna `usuario.perfil` é só histórico.
+    perfil: str
 
 
 def usuario_atual(
     credenciais: HTTPAuthorizationCredentials | None = Depends(_esquema_bearer),
     db: Session = Depends(get_db),
-) -> Usuario:
+) -> UsuarioLogado:
     if credenciais is None:
-        raise HTTPException(status_code=401, detail="Não autenticado")
+        raise HTTPException(status_code=401, detail="Entre pelo CAAF para continuar")
+    try:
+        dados = ler_token(credenciais.credentials)
+        caaf_id = int(dados["sub"])
+    except CaafIndisponivel as exc:
+        raise HTTPException(status_code=503, detail="O CAAF está fora do ar") from exc
+    except (TokenInvalido, ValueError) as exc:
+        raise HTTPException(status_code=401, detail="Sessão inválida ou expirada") from exc
 
-    usuario_id = decodificar_token(credenciais.credentials)
-    if usuario_id is None:
-        raise HTTPException(status_code=401, detail="Token inválido ou expirado")
+    perfil = dados.get("setores", {}).get(SETOR)
+    if perfil not in (GERAL, ASSISTENTE_SOCIAL):
+        raise HTTPException(status_code=403, detail="Sem acesso ao Abrigo")
 
-    usuario = db.get(Usuario, usuario_id)
-    if usuario is None or not usuario.ativo:
-        raise HTTPException(status_code=401, detail="Usuário inválido")
-
-    return usuario
+    usuario = usuarios_service.obter_ou_criar(db, caaf_id, dados.get("nome", ""))
+    return UsuarioLogado(id=usuario.id, nome=usuario.nome, perfil=perfil)
 
 
 def exigir_perfil(*perfis: str):
-    """Dependência que restringe um endpoint a um ou mais `Usuario.perfil`.
+    """Dependência que restringe um endpoint a um ou mais perfis do Abrigo.
 
     Regra nova — o legado (Delphi) não implementava nenhum controle de
     acesso por perfil; qualquer usuário logado via `untFrmLogin` conseguia
@@ -36,7 +56,7 @@ def exigir_perfil(*perfis: str):
     (dados sensíveis). Ver `app/features/pessoas/pessoa.legacy.md`.
     """
 
-    def verificador(usuario: Usuario = Depends(usuario_atual)) -> Usuario:
+    def verificador(usuario: UsuarioLogado = Depends(usuario_atual)) -> UsuarioLogado:
         if usuario.perfil not in perfis:
             raise HTTPException(status_code=403, detail="Acesso restrito a este perfil")
         return usuario

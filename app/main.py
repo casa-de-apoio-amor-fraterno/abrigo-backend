@@ -83,6 +83,12 @@ app.include_router(
 )
 
 
+@app.get("/api/config")
+def configuracao() -> dict[str, str]:
+    """Pública: diz ao frontend onde fica o login."""
+    return {"url_caaf": settings.url_caaf}
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}

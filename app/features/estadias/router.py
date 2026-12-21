@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
-from app.features.auth.dependencies import usuario_atual
+from app.features.auth.dependencies import UsuarioLogado, usuario_atual
 from app.features.estadias import service
 from app.features.estadias.models import SituacaoEstadia, TipoPessoaEstadia
 from app.features.estadias.schemas import (
@@ -51,16 +51,25 @@ def buscar(estadia_id: int, db: Session = Depends(get_db)) -> EstadiaResponse:
 
 
 @router.post("", response_model=EstadiaResponse, status_code=201)
-def criar(dados: EstadiaCreate, db: Session = Depends(get_db)) -> EstadiaResponse:
+def criar(
+    dados: EstadiaCreate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+) -> EstadiaResponse:
     if dados.acompanhantes and dados.tipo_pessoa != TipoPessoaEstadia.PACIENTE:
         raise HTTPException(
             status_code=400, detail="Só estadias de paciente podem ter acompanhantes"
         )
-    return EstadiaResponse.model_validate(service.criar(db, dados))
+    return EstadiaResponse.model_validate(service.criar(db, dados, usuario.id))
 
 
 @router.put("/{estadia_id}", response_model=EstadiaResponse)
-def atualizar(estadia_id: int, dados: EstadiaUpdate, db: Session = Depends(get_db)) -> EstadiaResponse:
+def atualizar(
+    estadia_id: int,
+    dados: EstadiaUpdate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+) -> EstadiaResponse:
     estadia = service.buscar(db, estadia_id)
     if estadia is None:
         raise HTTPException(status_code=404, detail="Estadia não encontrada")
@@ -69,13 +78,14 @@ def atualizar(estadia_id: int, dados: EstadiaUpdate, db: Session = Depends(get_d
             status_code=400,
             detail="Não é possível mudar o tipo de pessoa: esta estadia já tem acompanhantes",
         )
-    return EstadiaResponse.model_validate(service.atualizar(db, estadia, dados))
+    return EstadiaResponse.model_validate(service.atualizar(db, estadia, dados, usuario.id))
 
 
 @router.post("/{estadia_id}/encerrar", response_model=EstadiaResponse)
 def encerrar(
     estadia_id: int,
     dados: EstadiaEncerrarRequest = EstadiaEncerrarRequest(),
+    usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
 ) -> EstadiaResponse:
     estadia = service.buscar(db, estadia_id)
@@ -87,7 +97,7 @@ def encerrar(
         dados.data_saida,
         dados.tempo_estadia_valor,
         dados.tempo_estadia_unidade,
-        dados.id_usuario,
+        usuario.id if dados.id_usuario is not None else None,
     )
     return EstadiaResponse.model_validate(estadia)
 

@@ -3,12 +3,7 @@ import io
 
 from PIL import Image
 
-from app.core.security import criar_token_acesso
-
-
-def _auth_header(usuario) -> dict:
-    token = criar_token_acesso(usuario.id)
-    return {"Authorization": f"Bearer {token}"}
+from tests.caaf import cabecalho
 
 
 def _assinatura_base64(com_prefixo_data_url: bool = False) -> str:
@@ -30,7 +25,7 @@ def test_gerar_pdf_exige_login(client):
     assert resposta.status_code == 401
 
 
-def test_gerar_pdf_com_assinatura_retorna_pdf(client, usuario_legado):
+def test_gerar_pdf_com_assinatura_retorna_pdf(client, usuario_assistente):
     resposta = client.post(
         "/api/contrato-demo/gerar-pdf",
         json={
@@ -38,7 +33,7 @@ def test_gerar_pdf_com_assinatura_retorna_pdf(client, usuario_legado):
             "texto_contrato": "Texto de teste do contrato de estadia.",
             "assinatura_png_base64": _assinatura_base64(),
         },
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 200
@@ -46,7 +41,7 @@ def test_gerar_pdf_com_assinatura_retorna_pdf(client, usuario_legado):
     assert resposta.content.startswith(b"%PDF-")
 
 
-def test_gerar_pdf_aceita_data_url_completa(client, usuario_legado):
+def test_gerar_pdf_aceita_data_url_completa(client, usuario_assistente):
     resposta = client.post(
         "/api/contrato-demo/gerar-pdf",
         json={
@@ -54,14 +49,14 @@ def test_gerar_pdf_aceita_data_url_completa(client, usuario_legado):
             "texto_contrato": "Texto de teste.",
             "assinatura_png_base64": _assinatura_base64(com_prefixo_data_url=True),
         },
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 200
     assert resposta.content.startswith(b"%PDF-")
 
 
-def test_gerar_pdf_com_base64_invalido_retorna_400(client, usuario_legado):
+def test_gerar_pdf_com_base64_invalido_retorna_400(client, usuario_assistente):
     resposta = client.post(
         "/api/contrato-demo/gerar-pdf",
         json={
@@ -69,7 +64,7 @@ def test_gerar_pdf_com_base64_invalido_retorna_400(client, usuario_legado):
             "texto_contrato": "Texto de teste.",
             "assinatura_png_base64": "isso não é base64 válido!!!",
         },
-        headers=_auth_header(usuario_legado),
+        headers=cabecalho(usuario_assistente),
     )
 
     assert resposta.status_code == 400

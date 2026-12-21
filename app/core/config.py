@@ -8,12 +8,10 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://usuario:senha@localhost:5432/abrigo"
     cors_origins: list[str] = ["http://localhost:4200"]
 
-    # Sem default: um fallback conhecido aqui permitiria forjar token de
-    # qualquer usuário caso a env var não seja definida em algum deploy.
-    # A app deve falhar ao subir, não subir insegura silenciosamente.
-    jwt_secret_key: str
-    jwt_algorithm: str = "HS256"
-    jwt_expires_minutes: int = 60 * 8
+    # Login do CAAF. Sem default: a app deve falhar ao subir, não subir sem
+    # saber em quem confiar.
+    url_caaf: str  # origem do CAAF, como aparece no navegador
+    caaf_jwks_url: str  # chave pública dos tokens, lida pelo backend
 
     @field_validator("cors_origins")
     @classmethod
@@ -30,12 +28,13 @@ class Settings(BaseSettings):
             )
         return origins
 
-    @field_validator("jwt_secret_key")
+    @field_validator("url_caaf")
     @classmethod
-    def _exigir_tamanho_minimo(cls, chave: str) -> str:
-        if len(chave) < 32:
-            raise ValueError("jwt_secret_key precisa ter pelo menos 32 caracteres")
-        return chave
+    def _limpar_url(cls, url: str) -> str:
+        url = url.rstrip("/")
+        if not url.startswith(("http://", "https://")) or url.count("/") != 2:
+            raise ValueError("Informe só a origem do CAAF (ex.: https://exemplo.org)")
+        return url
 
 
 settings = Settings()

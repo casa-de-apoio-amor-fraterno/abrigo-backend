@@ -1,9 +1,10 @@
 from datetime import date, datetime
 
 from sqlalchemy import Date, DateTime, ForeignKey, LargeBinary, String, Text
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
+from app.features.usuarios.models import Usuario
 
 
 class Emprestimo(Base):
@@ -96,6 +97,12 @@ class EmprestimoHistorico(Base):
     observacao: Mapped[str] = mapped_column(Text)
     data_cadastro: Mapped[datetime] = mapped_column(DateTime)
 
+    usuario: Mapped[Usuario] = relationship(viewonly=True)
+
+    @property
+    def nome_usuario(self) -> str:
+        return self.usuario.nome_exibido
+
 
 class EmprestimoContrato(Base):
     """Termo de responsabilidade assinado pela pessoa que toma o(s)
@@ -154,7 +161,7 @@ class EmprestimoLinkAssinatura(Base):
     id_usuario: Mapped[int] = mapped_column(ForeignKey("usuario.id_usuario"))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     # Código curto (8 caracteres, ex.: K7M2-9PQX) que vale no lugar do token — pra
-    # pessoa digitar na tela de login ("Assinar contrato") em vez de abrir o link.
+    # pessoa digitar em /paciente ("Assinar contrato") em vez de abrir o link.
     # Também só guardado como hash.
     codigo_hash: Mapped[str | None] = mapped_column(String(64), unique=True, index=True, nullable=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime)
