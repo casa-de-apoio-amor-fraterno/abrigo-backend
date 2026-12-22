@@ -2,14 +2,17 @@
   Migra os dados do MySQL legado (Argos/sgf_abrigo) para o PostgreSQL novo, usando o ETL do projeto
   (app\scripts\etl_migracao.py). O MySQL e SOMENTE LIDO - nada e gravado nele.
 
+  Os usuarios antigos NAO sao migrados: a tabela nem e lida. A equipe usa o login do CAAF, e os registros
+  antigos aparecem como feitos por "Usuario antigo".
+
   Padrao: DRY-RUN (le e transforma, mas nao grava no Postgres). Para gravar de verdade: -Confirmar.
 
   Uso:
     scripts\migrar-dados.ps1                       # dry-run, pergunta host/porta/usuario/banco/senha do MySQL
-    scripts\migrar-dados.ps1 -Confirmar            # grava no Postgres + hasheia as senhas dos usuarios
+    scripts\migrar-dados.ps1 -Confirmar            # grava no Postgres
     scripts\migrar-dados.ps1 -MysqlHost localhost -MysqlPorta 3306 -MysqlBanco sgf_abrigo -MysqlUsuario root
 
-  Pre-requisitos: instalar.ps1 ja executado; Postgres do Abrigo ainda sem dados (o ETL so insere).
+  Pre-requisitos: instalar.ps1 ja executado; Postgres do Abrigo ainda sem cadastros (o ETL confere antes de gravar).
 #>
 [CmdletBinding()]
 param(
@@ -35,43 +38,14 @@ $senha = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServ
 $url = "mysql+pymysql://{0}:{1}@{2}:{3}/{4}" -f [uri]::EscapeDataString($MysqlUsuario),
         [uri]::EscapeDataString($senha), $MysqlHost, $MysqlPorta, $MysqlBanco
 
-# O .env nao pode estar apontando pra outro banco que nao o do Abrigo novo.
-$checa = @'
-from sqlalchemy import text
-from app.core.database import engine
-with engine.connect() as c:
-    pessoas = c.execute(text("SELECT count(*) FROM pessoa")).scalar()
-    logins = [r[0] for r in c.execute(text("SELECT login FROM usuario"))]
-print(pessoas, ",".join(logins))
-'@
-$estado = ($checa | & $py -).Trim() -split " ", 2
-$qtdPessoas = [int]$estado[0]
-$logins = if ($estado.Count -gt 1 -and $estado[1]) { $estado[1] -split "," } else { @() }
-
 if ($Confirmar) {
-    if ($qtdPessoas -gt 0) { throw "O Postgres ja tem $qtdPessoas pessoas. O ETL so funciona em banco vazio - abortando para nao duplicar/colidir." }
-    if ($logins.Count -gt 1 -or ($logins.Count -eq 1 -and $logins[0] -ne "admin")) {
-        throw "A tabela usuario ja tem dados alem do 'admin' do instalador ($($logins -join ', ')). Abortando."
-    }
     Write-Host "ATENCAO: vai gravar no Postgres do Abrigo. Antes, faca backup do MySQL (mysqldump) por precaucao." -ForegroundColor Yellow
     if ((Read-Host "Digite SIM para continuar") -ne "SIM") { Write-Host "Cancelado."; exit 0 }
-
-    # Os ids dos usuarios legados colidiriam com o 'admin' criado pelo instalador: remove-o e recria no fim.
-    $removeuAdmin = $logins -contains "admin"
-    if ($removeuAdmin) {
-        "from sqlalchemy import text`nfrom app.core.database import engine`nwith engine.begin() as c: c.execute(text(`"DELETE FROM usuario WHERE login='admin'`"))" | & $py -
-    }
     & $py -m app.scripts.etl_migracao --mysql-url $url --confirmar
-    if ($LASTEXITCODE -ne 0) { throw "ETL falhou. Pode ter carregado parte das tabelas: nao repita sem limpar o banco (veja docs\migracao-postgres.md)." }
-    & $py -m app.scripts.hash_senhas_pendentes --confirmar
-    if ($removeuAdmin) {
-        $chars = ([char[]]'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789')
-        $nova = -join (1..12 | ForEach-Object { $chars | Get-Random })
-        & $py -m app.scripts.criar_usuario admin $nova "Administrador" "Assistente Social"
-        Write-Host "Admin recriado. Login: admin  Senha: $nova  (anote; os usuarios do sistema antigo continuam com as senhas deles)" -ForegroundColor Yellow
-    }
+    if ($LASTEXITCODE -ne 0) { throw "A migracao parou - veja a mensagem acima. Se alguma tabela ja tinha sido carregada, nao repita sem limpar o banco (veja docs\migracao-postgres.md)." }
     Write-Host "Migracao concluida. Compare as contagens acima com o MySQL de origem." -ForegroundColor Green
 } else {
     & $py -m app.scripts.etl_migracao --mysql-url $url
+    if ($LASTEXITCODE -ne 0) { throw "A simulacao falhou - veja a mensagem acima." }
     Write-Host "`nDRY-RUN: nada foi gravado. Se as contagens estiverem coerentes, rode de novo com -Confirmar." -ForegroundColor Cyan
 }

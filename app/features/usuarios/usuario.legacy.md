@@ -40,9 +40,11 @@ do responsável, apagar nome, login, senha, `senha_hash` e perfil das linhas com
 `caaf_id` vazio. As linhas ficam, porque os registros apontam para elas.
 Depois, remover as colunas sem uso, inclusive `trocar_senha`.
 
-As senhas antigas em texto plano não servem mais para entrar, mas continuam
-sendo dado sensível: depois do ETL, rode
-`python -m app.scripts.hash_senhas_pendentes --confirmar`.
+A migração do sistema antigo (`app/scripts/etl_migracao.py`) nem lê a tabela
+`usuario`: cria um único "Usuário antigo" e liga a ele os registros importados.
+A limpeza acima vale só para bancos carregados antes dessa mudança, assim como
+`python -m app.scripts.hash_senhas_pendentes --confirmar`, que tira do texto
+plano as senhas que tenham vindo junto.
 
 ## Tipo:
 - Suporte/infraestrutura (autor dos registros)

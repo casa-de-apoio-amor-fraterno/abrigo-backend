@@ -13,9 +13,8 @@ Pré-requisitos (ver docs/migracao-postgres.md):
    e apontar `--mysql-url` pra ele.
 2. Rodar `alembic upgrade head` no Postgres alvo (schema vazio) antes deste
    script — ele só insere linhas, não cria tabelas.
-3. Depois de rodar com `--confirmar`, rodar
-   `python -m app.scripts.hash_senhas_pendentes --confirmar` (senha de
-   usuário migra em texto plano, ver `transformacoes.transformar_usuario`).
+3. O destino precisa estar sem cadastros: os ids são os do legado e
+   colidiriam. O script confere antes de gravar.
 4. Validar contagens de linha e uma amostra de registros antes de repetir
    contra o dump/produção real, num Postgres definitivo.
 
@@ -27,6 +26,10 @@ transformação por tabela (datas zeradas, Sim/Não -> boolean, reconciliação
 de `acompanhamento`) é mais fácil de escrever e testar em Python puro
 (ver tests/test_etl_transformacoes.py e tests/test_etl_reconciliacao.py)
 do que na DSL do pgloader.
+
+Os usuários antigos não são migrados (decisão de 21/12/2026: login e senha
+são do CAAF). A tabela `usuario` nem é lida; os registros que apontavam para
+ela passam a apontar para um único "Usuário antigo".
 
 A ordem de carga segue o mapa de FKs de docs/atividades.md: tabelas sem
 dependência primeiro, depois `municipio` (depende de `estado`), `pessoa`
@@ -54,7 +57,7 @@ from app.features.materiais_locais.models import MaterialLocal
 from app.features.municipios.models import Municipio
 from app.features.pessoas.models import Pessoa, PessoaContato
 from app.features.quartos.models import Quarto
-from app.features.usuarios.models import Usuario
+from app.features.usuarios.models import USUARIO_ANTIGO, Usuario
 from app.features.voluntarios.models import Voluntario, VoluntarioContato
 from app.scripts.etl import transformacoes as t
 from app.scripts.etl.reconciliacao import RegistroAcompanhamento, reconciliar
@@ -109,9 +112,13 @@ def _carregar_tabela(
     transformar: Callable[[dict], dict],
     modelo_destino: type[Base],
     confirmar: bool,
+    id_usuario_antigo: int | None = None,
 ) -> int:
     linhas = _ler_tabela(conexao_origem, tabela_origem)
     transformadas = [transformar(linha) for linha in linhas]
+    for linha in transformadas:
+        if "id_usuario" in linha:
+            linha["id_usuario"] = id_usuario_antigo
 
     print(f"  {tabela_origem} -> {modelo_destino.__tablename__}: {len(transformadas)} linha(s)")
 
@@ -264,7 +271,6 @@ def _preencher_datas_emprestimo(conexao_origem, sessao_destino: Session, confirm
 TABELAS_SIMPLES: list[tuple[str, Callable[[dict], dict], type[Base]]] = [
     ("estado", t.transformar_estado, Estado),
     ("hospital", t.transformar_hospital, Hospital),
-    ("usuario", t.transformar_usuario, Usuario),
     ("quarto", t.transformar_quarto, Quarto),
     ("voluntario", t.transformar_voluntario, Voluntario),
     ("municipio", t.transformar_municipio, Municipio),
@@ -278,12 +284,31 @@ TABELAS_SIMPLES: list[tuple[str, Callable[[dict], dict], type[Base]]] = [
 ]
 
 
+def _exigir_destino_vazio(sessao_destino: Session) -> None:
+    modelos = [MaterialLocal, Material, *(modelo for _, _, modelo in TABELAS_SIMPLES)]
+    ocupadas = [m.__tablename__ for m in modelos if sessao_destino.query(m).first() is not None]
+    if ocupadas:
+        raise SystemExit(f"Nada foi gravado: o destino já tem dados em {', '.join(ocupadas)}.")
+
+
+def _criar_usuario_antigo(sessao_destino: Session) -> int:
+    usuario = Usuario(nome=USUARIO_ANTIGO, ativo=False)
+    sessao_destino.add(usuario)
+    sessao_destino.commit()
+    return usuario.id
+
+
 def executar(mysql_url: str, confirmar: bool) -> None:
     engine_origem = create_engine(mysql_url)
     sessao_destino = SessionLocal()
 
     try:
         with engine_origem.connect() as conexao_origem:
+            id_antigo = None
+            if confirmar:
+                _exigir_destino_vazio(sessao_destino)
+                id_antigo = _criar_usuario_antigo(sessao_destino)
+
             print("Carregando tabelas (ordem respeita as FKs — ver docs/atividades.md):")
 
             # Fora de TABELAS_SIMPLES: precisa seedar `material_local` a
@@ -294,7 +319,7 @@ def executar(mysql_url: str, confirmar: bool) -> None:
 
             for tabela_origem, transformar, modelo_destino in TABELAS_SIMPLES:
                 _carregar_tabela(
-                    conexao_origem, sessao_destino, tabela_origem, transformar, modelo_destino, confirmar
+                    conexao_origem, sessao_destino, tabela_origem, transformar, modelo_destino, confirmar, id_antigo
                 )
 
             _preencher_datas_emprestimo(conexao_origem, sessao_destino, confirmar)
@@ -319,10 +344,7 @@ def executar(mysql_url: str, confirmar: bool) -> None:
                 "\nModo dry-run — nada foi gravado no Postgres. Rode com --confirmar para aplicar."
             )
         else:
-            print(
-                "\nCarga concluída. Próximo passo: "
-                "`python -m app.scripts.hash_senhas_pendentes --confirmar`."
-            )
+            print("\nCarga concluída.")
     finally:
         sessao_destino.close()
         engine_origem.dispose()
