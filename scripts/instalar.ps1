@@ -1,32 +1,41 @@
 <#
-  Instalacao do Abrigo em rede local (Windows 10/11, executar como Administrador).
+  Instalacao do CAAF e do Abrigo em rede local (Windows 10/11, executar como Administrador).
+  O login do Abrigo e feito no CAAF: sem ele, ninguem entra. Por isso os dois sao instalados juntos.
 
   O que faz (e e seguro rodar de novo - cada etapa verifica antes de agir):
-    1. Instala via winget: Python 3.12, Node.js LTS, PostgreSQL 17 (e Git, se faltar o frontend)
-    2. Cria o banco "abrigo" e o usuario "abrigo" no PostgreSQL
-    3. Gera o .env (senha do banco e JWT_SECRET_KEY aleatorios) - nunca sobrescreve um .env existente
-    4. Cria o .venv e instala as dependencias Python
-    5. Instala as dependencias do frontend e gera o build de producao
-    6. Roda as migracoes (alembic upgrade head) e cria o usuario administrador
-    7. Libera a porta no Firewall (somente perfil "Rede privada")
-    8. Opcional: -AutoStart registra o sistema para subir sozinho com o Windows
+    1. Instala via winget: Python 3.12, Node.js LTS, PostgreSQL 17 (e Git, se faltar alguma pasta)
+    2. Cria os bancos "caaf" e "abrigo", cada um com o seu usuario
+    3. Gera o .env de cada sistema - num .env existente, so acrescenta o que falta
+    4. Instala as dependencias, gera o build das telas e roda as migracoes
+    5. Cria o primeiro administrador do CAAF, que recebe um codigo para definir a propria senha
+    6. Libera as duas portas no Firewall (somente perfil "Rede privada")
+    7. Opcional: -AutoStart registra os sistemas para subirem sozinhos com o Windows
 
   Uso:
-    powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 [-Porta 8000] [-AutoStart]
-                [-SenhaAdmin <senha>] [-SenhaPostgres <senha do superusuario, se o Postgres ja existe>]
+    powershell -ExecutionPolicy Bypass -File scripts\instalar.ps1 [-AutoStart]
+                [-Endereco <IP ou nome deste computador na rede>] [-Porta 8000] [-PortaCaaf 8001]
+                [-LoginAdmin <login>] [-NomeAdmin "<nome>"]
+                [-SenhaPostgres <senha do superusuario, se o Postgres ja existe>]
 #>
 [CmdletBinding()]
 param(
+    [string]$Endereco,
     [int]$Porta = 8000,
+    [int]$PortaCaaf = 8001,
     [switch]$AutoStart,
-    [string]$SenhaAdmin,
+    [string]$LoginAdmin,
+    [string]$NomeAdmin,
     [string]$SenhaPostgres,
-    [string]$FrontendRepo = "https://github.com/casa-de-apoio-amor-fraterno/abrigo-frontend.git"
+    [int]$PortaPostgres = 5432,
+    [string]$Repositorios = "https://github.com/casa-de-apoio-amor-fraterno"
 )
 
 $ErrorActionPreference = "Stop"
 $Backend  = Split-Path -Parent $PSScriptRoot
-$Frontend = Join-Path (Split-Path -Parent $Backend) "abrigo-frontend"
+$Raiz     = Split-Path -Parent $Backend
+$Frontend = Join-Path $Raiz "abrigo-frontend"
+$CaafBackend  = Join-Path $Raiz "caaf-backend"
+$CaafFrontend = Join-Path $Raiz "caaf-frontend"
 
 function Etapa($t) { Write-Host ""; Write-Host "==> $t" -ForegroundColor Cyan }
 function Ok($t)    { Write-Host "    OK  $t" -ForegroundColor Green }
@@ -66,6 +75,8 @@ Atualizar-Path
 # Python: o launcher "py" e confiavel; "python" pode ser o atalho da Microsoft Store.
 function Achar-Python {
     foreach ($v in "3.13", "3.12") {
+        # Sem a versao, o py escreve no stderr, e o PowerShell 5.1 trataria isso como erro fatal.
+        $ErrorActionPreference = "SilentlyContinue"
         $p = & py "-$v" -c "import sys;print(sys.executable)" 2>$null
         if ($LASTEXITCODE -eq 0 -and $p) { return $p }
     }
@@ -89,7 +100,7 @@ if (-not $pgBin) {
     $SenhaPostgres = if ($SenhaPostgres) { $SenhaPostgres } else { Nova-Senha }
     # O instalador da EDB aceita --superpassword; sem isso o superusuario fica sem senha definida.
     Instalar-Winget "PostgreSQL.PostgreSQL.17" "PostgreSQL 17" @(
-        "--override", "--mode unattended --unattendedmodeui none --superpassword $SenhaPostgres --serverport 5432")
+        "--override", "--mode unattended --unattendedmodeui none --superpassword $SenhaPostgres --serverport $PortaPostgres")
     $pgBin = Get-ChildItem "C:\Program Files\PostgreSQL\*\bin\psql.exe" | Sort-Object FullName -Descending | Select-Object -First 1
     if (-not $pgBin) { throw "PostgreSQL instalado mas psql.exe nao foi encontrado." }
     Aviso "Senha do superusuario 'postgres' (guarde): $SenhaPostgres"
@@ -102,107 +113,168 @@ Ok "PostgreSQL: $psql"
 
 Get-Service "postgresql*" -ErrorAction SilentlyContinue | Where-Object Status -ne "Running" | Start-Service
 
-# Frontend (clona se a pasta irma nao existir)
-if (-not (Test-Path $Frontend)) {
+# Pastas irmas (clona as que faltam)
+foreach ($pasta in $Frontend, $CaafBackend, $CaafFrontend) {
+    if (Test-Path $pasta) { continue }
+    $nome = Split-Path -Leaf $pasta
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Instalar-Winget "Git.Git" "Git" }
-    Etapa "Clonando abrigo-frontend em $Frontend"
-    git clone --depth 1 $FrontendRepo $Frontend
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao clonar o frontend." }
+    Etapa "Clonando $nome em $pasta"
+    git clone --depth 1 "$Repositorios/$nome.git" $pasta
+    if ($LASTEXITCODE -ne 0) {
+        throw "Falha ao clonar $nome. Os repositorios do CAAF sao privados: entre com uma conta do GitHub que tenha acesso, ou copie a pasta $nome para $Raiz e rode de novo."
+    }
 }
 
-# --- 2. Banco e .env -------------------------------------------------------------
-Etapa "Configurando .env e banco de dados"
-$envFile = Join-Path $Backend ".env"
-if (Test-Path $envFile) {
-    Ok ".env ja existe - mantido (nao sera sobrescrito)"
-} else {
-    $senhaDb = Nova-Senha
-    $jwt     = Nova-Senha 48
+# --- 2. Bancos e .env ------------------------------------------------------------
+if (-not $Endereco) {
+    # A placa que tem saida para a rede; ignora as virtuais (Hyper-V, WSL).
+    $Endereco = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } |
+                Select-Object -First 1 | ForEach-Object { @($_.IPv4Address)[0].IPAddress }
+    if (-not $Endereco) { throw "Nao achei o IP deste computador. Informe com -Endereco." }
+}
+$UrlCaaf   = "http://${Endereco}:$PortaCaaf"
+$UrlAbrigo = "http://${Endereco}:$Porta"
+
+function Executar-Sql($sql, $banco = "postgres") {
     $env:PGPASSWORD = $SenhaPostgres
-    $existe = & $psql -h localhost -U postgres -tAc "SELECT 1 FROM pg_roles WHERE rolname='abrigo'"
-    if ($LASTEXITCODE -ne 0) { throw "Nao consegui conectar no PostgreSQL com a senha informada." }
-    if ($existe -match "1") { & $psql -h localhost -U postgres -c "ALTER ROLE abrigo WITH LOGIN PASSWORD '$senhaDb'" | Out-Null }
-    else                    { & $psql -h localhost -U postgres -c "CREATE ROLE abrigo WITH LOGIN PASSWORD '$senhaDb'" | Out-Null }
-    $dbExiste = & $psql -h localhost -U postgres -tAc "SELECT 1 FROM pg_database WHERE datname='abrigo'"
-    if ($dbExiste -notmatch "1") { & $psql -h localhost -U postgres -c "CREATE DATABASE abrigo OWNER abrigo ENCODING 'UTF8'" | Out-Null }
-    Remove-Item Env:\PGPASSWORD
-
-    # Sem BOM: pydantic-settings le .env como UTF-8 puro.
-    $conteudo = @"
-DATABASE_URL=postgresql+psycopg://abrigo:$senhaDb@localhost:5432/abrigo
-CORS_ORIGINS=["http://localhost:$Porta"]
-JWT_SECRET_KEY=$jwt
-JWT_ALGORITHM=HS256
-JWT_EXPIRES_MINUTES=480
-"@
-    [IO.File]::WriteAllText($envFile, $conteudo, (New-Object Text.UTF8Encoding $false))
-    Ok ".env criado e banco 'abrigo' pronto"
+    try { $saida = & $psql -h localhost -p $PortaPostgres -U postgres -d $banco -v ON_ERROR_STOP=1 -tAc $sql }
+    finally { Remove-Item Env:\PGPASSWORD }
+    if ($LASTEXITCODE -ne 0) { throw "O PostgreSQL recusou o comando. Confira a senha do usuario 'postgres'." }
+    return $saida
 }
 
-# --- 3. Backend --------------------------------------------------------------------
-Etapa "Instalando dependencias Python (.venv)"
-Push-Location $Backend
-try {
-    if (-not (Test-Path ".venv\Scripts\python.exe")) { & $python -m venv .venv }
-    & .venv\Scripts\python.exe -m pip install --upgrade pip --quiet
-    & .venv\Scripts\python.exe -m pip install -r requirements.txt --quiet
-    if ($LASTEXITCODE -ne 0) { throw "pip install falhou." }
-    Ok "Dependencias Python instaladas"
+function Criar-Banco($nome) {
+    # O banco e o usuario dele tem o mesmo nome. Devolve a senha nova.
+    $senhaDb = Nova-Senha
+    $acao = if ((Executar-Sql "SELECT 1 FROM pg_roles WHERE rolname='$nome'") -match "1") { "ALTER" } else { "CREATE" }
+    Executar-Sql "$acao ROLE $nome WITH LOGIN PASSWORD '$senhaDb'" | Out-Null
+    # Sem o banco, a resposta e vazia, e "-notmatch" sobre o vazio nao da verdadeiro.
+    if (-not ((Executar-Sql "SELECT 1 FROM pg_database WHERE datname='$nome'") -match "1")) {
+        Executar-Sql "CREATE DATABASE $nome OWNER $nome ENCODING 'UTF8'" | Out-Null
+    }
+    # Se o pgvector estiver instalado, a primeira migracao do Abrigo ativa a extensao, e so o superusuario pode.
+    if ($nome -eq "abrigo" -and (Executar-Sql "SELECT 1 FROM pg_available_extensions WHERE name='vector'") -match "1") {
+        Executar-Sql "CREATE EXTENSION IF NOT EXISTS vector" $nome | Out-Null
+    }
+    return $senhaDb
+}
 
-    # --- 4. Frontend ---------------------------------------------------------------
-    Etapa "Gerando build do frontend (npm ci + build) - pode levar alguns minutos"
-    Push-Location $Frontend
+function Configurar-Env($pasta, $banco, $valores) {
+    # Acrescenta so o que falta: nada do que ja esta no .env e trocado.
+    $arquivo = Join-Path $pasta ".env"
+    $linhas = @(if (Test-Path $arquivo) { [IO.File]::ReadAllLines($arquivo) })
+    $faltam = @($valores.Keys | Where-Object { $chave = $_; -not ($linhas -match "^\s*$chave\s*=") })
+    if (-not ($linhas -match "^\s*DATABASE_URL\s*=")) {
+        $linhas += "DATABASE_URL=postgresql+psycopg://${banco}:$(Criar-Banco $banco)@localhost:$PortaPostgres/$banco"
+    }
+    foreach ($chave in $faltam) { $linhas += "$chave=$($valores[$chave])" }
+    # Sem BOM: pydantic-settings le .env como UTF-8 puro.
+    [IO.File]::WriteAllLines($arquivo, [string[]]$linhas, (New-Object Text.UTF8Encoding $false))
+    if (-not ($linhas -match "^\s*URL_CAAF\s*=\s*$([regex]::Escape($UrlCaaf))/?\s*$")) {
+        Aviso "O URL_CAAF de $arquivo e diferente de $UrlCaaf. Se o endereco do computador mudou, corrija nos dois .env."
+    }
+    Ok "$arquivo pronto"
+}
+
+Etapa "Configurando .env e bancos de dados"
+Configurar-Env $CaafBackend "caaf" ([ordered]@{
+    URL_CAAF = $UrlCaaf
+    URLS_SETORES = "{`"abrigo`":`"$UrlAbrigo`"}"
+    APIS_SETORES = "{`"abrigo`":`"http://127.0.0.1:$Porta`"}"
+    CHAVE_PRIVADA_ARQUIVO = "chaves/caaf.pem"
+    # Rede local sem HTTPS: com o cookie "seguro", o navegador nao guardaria o login.
+    COOKIE_SEGURO = "false"
+})
+Configurar-Env $Backend "abrigo" ([ordered]@{
+    CORS_ORIGINS = "[`"$UrlAbrigo`"]"
+    URL_CAAF = $UrlCaaf
+    CAAF_JWKS_URL = "http://127.0.0.1:$PortaCaaf/api/auth/jwks"
+})
+
+# --- 3. Dependencias, telas e migracoes -------------------------------------------
+function Rodar($descricao, [scriptblock]$comando) {
+    & $comando
+    if ($LASTEXITCODE -ne 0) { throw "$descricao falhou." }
+}
+
+function Preparar($nome, $pastaBackend, $pastaFrontend, [scriptblock]$antesDeMigrar = {}) {
+    Etapa "${nome}: dependencias Python"
+    Push-Location $pastaBackend
     try {
-        npm ci --no-audit --no-fund
-        if ($LASTEXITCODE -ne 0) { throw "npm ci falhou." }
-        npm run build
-        if ($LASTEXITCODE -ne 0) { throw "npm run build falhou." }
+        if (-not (Test-Path ".venv\Scripts\python.exe")) { Rodar "Criar o .venv" { & $python -m venv .venv } }
+        Rodar "pip install" { & .venv\Scripts\python.exe -m pip install -r requirements.txt --quiet --disable-pip-version-check }
     } finally { Pop-Location }
-    Ok "Frontend compilado"
 
-    # --- 5. Migracoes e admin -----------------------------------------------------
-    Etapa "Aplicando migracoes do banco"
-    & .venv\Scripts\alembic.exe upgrade head
-    if ($LASTEXITCODE -ne 0) { throw "alembic upgrade head falhou." }
-    Ok "Banco atualizado"
+    Etapa "${nome}: telas (npm ci + build) - pode levar alguns minutos"
+    Push-Location $pastaFrontend
+    try {
+        Rodar "npm ci" { npm ci --no-audit --no-fund }
+        Rodar "npm run build" { npm run build }
+    } finally { Pop-Location }
 
-    Etapa "Usuario administrador"
-    $criou = $false
-    if (-not $SenhaAdmin) { $SenhaAdmin = Nova-Senha 12; $criou = $true }
-    # Perfil 'Assistente Social' e o unico com acesso a todas as telas (ver exigir_perfil no backend).
-    & .venv\Scripts\python.exe -m app.scripts.criar_usuario admin $SenhaAdmin "Administrador" "Assistente Social"
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao criar o usuario admin." }
-    if ($criou) { Aviso "Login: admin   Senha: $SenhaAdmin   (anote agora - nao sera mostrada de novo; troque depois)" }
+    Etapa "${nome}: migracoes do banco"
+    Push-Location $pastaBackend
+    try {
+        & $antesDeMigrar
+        Rodar "alembic upgrade head" { & .venv\Scripts\alembic.exe upgrade head }
+    } finally { Pop-Location }
+    Ok "$nome pronto"
+}
+Preparar "CAAF" $CaafBackend $CaafFrontend {
+    # O CAAF nao liga, nem para migrar, sem a chave que assina o login.
+    if (-not (Test-Path "chaves\caaf.pem")) { Rodar "Gerar a chave do login" { & .venv\Scripts\python.exe -m app.scripts.gerar_chave } }
+    if (-not (Test-Path "chaves\ia.key"))   { Rodar "Gerar a chave da IA" { & .venv\Scripts\python.exe -m app.scripts.gerar_chave_ia } }
+}
+Preparar "Abrigo" $Backend $Frontend
+
+# --- 4. Primeiro administrador do CAAF --------------------------------------------
+Etapa "CAAF: primeiro administrador"
+Push-Location $CaafBackend
+try {
+    $contar = "from sqlalchemy import text; from app.core.database import engine; print(engine.connect().execute(text('SELECT count(*) FROM usuario')).scalar())"
+    $quantos = Rodar "Consultar os usuarios do CAAF" { & .venv\Scripts\python.exe -c $contar }
+    if ([int]$quantos -eq 0) {
+        if (-not $LoginAdmin) { $LoginAdmin = Read-Host "Login do primeiro administrador (ex.: maria.silva)" }
+        if (-not $NomeAdmin)  { $NomeAdmin  = Read-Host "Nome do primeiro administrador" }
+        Rodar "Criar o administrador" { & .venv\Scripts\python.exe -m app.scripts.criar_administrador $LoginAdmin $NomeAdmin }
+        Aviso "Anote o codigo acima. Com ele, a pessoa define a senha em $UrlCaaf/primeiro-acesso"
+    } else {
+        Ok "O CAAF ja tem usuarios - nenhum foi criado"
+    }
 } finally { Pop-Location }
 
-# --- 6. Firewall ------------------------------------------------------------------
-Etapa "Firewall (porta $Porta, somente Rede privada)"
-$regra = "Abrigo (porta $Porta)"
-if (-not (Get-NetFirewallRule -DisplayName $regra -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -DisplayName $regra -Direction Inbound -Protocol TCP -LocalPort $Porta `
-        -Action Allow -Profile Private | Out-Null
+# --- 5. Firewall ------------------------------------------------------------------
+Etapa "Firewall (portas $PortaCaaf e $Porta, somente Rede privada)"
+foreach ($regra in @{ Nome = "CAAF"; Porta = $PortaCaaf }, @{ Nome = "Abrigo"; Porta = $Porta }) {
+    $titulo = "$($regra.Nome) (porta $($regra.Porta))"
+    if (-not (Get-NetFirewallRule -DisplayName $titulo -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName $titulo -Direction Inbound -Protocol TCP -LocalPort $regra.Porta `
+            -Action Allow -Profile Private | Out-Null
+    }
 }
-Ok "Regra criada. Se a rede estiver como 'Publica', mude para 'Privada' (Configuracoes > Rede)."
+Ok "Portas liberadas. Se a rede estiver como 'Publica', mude para 'Privada' (Configuracoes > Rede)."
 
-# --- 7. Auto-start -------------------------------------------------------------------
+# --- 6. Auto-start -------------------------------------------------------------------
 if ($AutoStart) {
     Etapa "Registrando inicio automatico com o Windows"
     $iniciar = Join-Path $PSScriptRoot "iniciar.ps1"
-    $acao = New-ScheduledTaskAction -Execute "powershell.exe" `
-        -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$iniciar`" -Porta $Porta"
-    $gatilho = New-ScheduledTaskTrigger -AtStartup
-    $cfg = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
-    Register-ScheduledTask -TaskName "Abrigo" -Action $acao -Trigger $gatilho -Settings $cfg `
-        -User "SYSTEM" -RunLevel Highest -Force | Out-Null
-    Ok "Tarefa 'Abrigo' registrada (sobe no boot). Para iniciar agora: Start-ScheduledTask Abrigo"
+    # Uma tarefa por sistema: se um cair, o Windows reinicia so ele.
+    foreach ($sistema in "CAAF", "Abrigo") {
+        $acao = New-ScheduledTaskAction -Execute "powershell.exe" `
+            -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$iniciar`" -Sistema $sistema -Porta $Porta -PortaCaaf $PortaCaaf"
+        $gatilho = New-ScheduledTaskTrigger -AtStartup
+        $cfg = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero)
+        Register-ScheduledTask -TaskName $sistema -Action $acao -Trigger $gatilho -Settings $cfg `
+            -User "SYSTEM" -RunLevel Highest -Force | Out-Null
+    }
+    Ok "Tarefas 'CAAF' e 'Abrigo' registradas (sobem no boot). Para iniciar agora: Start-ScheduledTask CAAF; Start-ScheduledTask Abrigo"
 }
 
 # --- Fim -------------------------------------------------------------------------------
-$ips = Get-NetIPAddress -AddressFamily IPv4 |
-       Where-Object { $_.IPAddress -notmatch '^(127|169\.254)\.' -and $_.PrefixOrigin -ne 'WellKnown' } |
-       Select-Object -ExpandProperty IPAddress
 Write-Host ""
 Write-Host "Instalacao concluida." -ForegroundColor Green
 Write-Host "Para iniciar:  scripts\iniciar.ps1   (ou iniciar.bat)"
-Write-Host "Acesse de outros computadores da rede em:"
-$ips | ForEach-Object { Write-Host "    http://${_}:$Porta" -ForegroundColor Cyan }
+Write-Host "Acesse de qualquer computador da rede, sempre por estes enderecos:"
+Write-Host "    CAAF (login e usuarios):  $UrlCaaf" -ForegroundColor Cyan
+Write-Host "    Abrigo:                   $UrlAbrigo" -ForegroundColor Cyan
+Write-Host "Crie os usuarios da equipe no CAAF e de a cada um, inclusive ao administrador, o acesso ao Abrigo."

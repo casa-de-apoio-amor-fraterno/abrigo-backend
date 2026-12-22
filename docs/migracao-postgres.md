@@ -87,21 +87,19 @@ própria aplicação pra escrever no Postgres alvo.
      `app/scripts/etl/reconciliacao.py` e achado 1 de `docs/atividades.md`).
    - **`ativo` como `varchar(3)` ('Sim'/'Não')** → `boolean` (`'Sim'` →
      `true`, qualquer outra coisa → `false`) em toda tabela que tem essa
-     coluna (`hospital`, `quarto`, `usuario`, `pessoa`, `voluntario`,
+     coluna (`hospital`, `quarto`, `pessoa`, `voluntario`,
      `material`, `estadia`, `emprestimo` e os campos Sim/Não de
      `avaliacao_social` — exceto `casos_cancer_familia`, que é `text` no
      legado, não `varchar(3)`, e fica como string).
-   - **`usuario.senha`** migra como está (texto plano), só como histórico: o
-     login é do CAAF e ela não dá acesso. Não expor esse texto plano em lugar nenhum além do
-     banco.
+   - **`usuario`** não é migrada nem lida: login e senha são do CAAF. Os
+     registros importados apontam para um único "Usuário antigo".
 4. Validar contagens de linha e uma amostra de registros por tabela antes de
    considerar a migração concluída (o script imprime a contagem por tabela
    mesmo em dry-run).
 5. Rodar de novo com `--confirmar` pra gravar de verdade.
-6. **Rodar `python -m app.scripts.hash_senhas_pendentes --confirmar` logo em
-   seguida.** Sem esse passo, toda senha importada do MySQL fica em texto
-   plano no Postgres.
-7. Só depois de validado: repetir o processo contra o dump/produção de
+   O script confere antes se o destino está sem cadastros. Se parar no meio,
+   recrie o banco antes de repetir.
+6. Só depois de validado: repetir o processo contra o dump/produção de
    verdade, num Postgres que vai ser o definitivo.
 
 ## Aviso de segurança

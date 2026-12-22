@@ -15,7 +15,6 @@ from app.scripts.etl.transformacoes import (
     transformar_material,
     transformar_pessoa,
     transformar_quarto,
-    transformar_usuario,
     transformar_voluntario,
 )
 
@@ -135,23 +134,6 @@ def test_transformar_pessoa_descarta_tipo():
     assert "tipo" not in resultado
     assert resultado["ativo"] is True
     assert resultado["data_nascimento"] == date(1990, 1, 1)
-
-
-def test_transformar_usuario_mantem_senha_texto_plano():
-    linha = {
-        "id_usuario": 1,
-        "login": "joana",
-        "nome": "Joana",
-        "perfil": "Assistente Social",
-        "ativo": "Sim",
-        "senha": "123456",
-    }
-
-    resultado = transformar_usuario(linha)
-
-    assert resultado["senha"] == "123456"
-    assert resultado["senha_hash"] is None
-    assert resultado["trocar_senha"] is True
 
 
 def test_transformar_material_disponivel_emprestimo_nunca_none():

@@ -213,25 +213,6 @@ def transformar_quarto(linha: dict) -> dict:
     }
 
 
-def transformar_usuario(linha: dict) -> dict:
-    """`senha` migra como texto plano, só como histórico (o login é do
-    CAAF). Rodar
-    `python -m app.scripts.hash_senhas_pendentes --confirmar` logo depois
-    do ETL pra não deixar texto plano no banco novo (ver
-    docs/migracao-postgres.md)."""
-    return {
-        "id": linha["id_usuario"],
-        "login": linha["login"],
-        "nome": linha["nome"],
-        "perfil": linha["perfil"],
-        "ativo": sim_nao_para_bool(linha["ativo"]),
-        "senha": texto_ou_none(linha["senha"]),
-        "senha_hash": None,
-        # senha do legado: texto plano e muitas vezes igual ao login
-        "trocar_senha": True,
-    }
-
-
 def transformar_pessoa(linha: dict) -> dict:
     """`tipo` **não é copiado** — descartado deliberadamente (ver
     `app/features/pessoas/pessoa.legacy.md`). É lido só pra apoiar a
