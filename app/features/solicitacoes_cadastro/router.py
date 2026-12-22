@@ -1,11 +1,12 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.features.auth.dependencies import UsuarioLogado, usuario_atual
+from app.features.pessoas import identidade
 from app.features.pessoas.service import ContatoObrigatorio, FotoInvalida
 from app.features.solicitacoes_cadastro import service
 from app.features.solicitacoes_cadastro.models import SituacaoSolicitacaoCadastro
@@ -87,15 +88,17 @@ def aprovar(
     dados: SolicitacaoAprovar | None = None,
     usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
-) -> SolicitacaoCadastroResponse:
+) -> SolicitacaoCadastroResponse | JSONResponse:
     solicitacao = service.buscar(db, solicitacao_id)
     if solicitacao is None:
         raise HTTPException(status_code=404, detail="Solicitação não encontrada")
-    contato = dados.contato if dados else None
+    dados = dados or SolicitacaoAprovar()
     try:
-        solicitacao = service.aprovar(db, solicitacao, usuario.id, contato)
+        solicitacao = service.aprovar(db, solicitacao, usuario, dados)
     except (service.SolicitacaoJaAnalisada, ContatoObrigatorio) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except identidade.ERROS as exc:
+        return identidade.resposta_de_erro(exc)
     return SolicitacaoCadastroResponse.model_validate(solicitacao)
 
 

@@ -9,6 +9,8 @@ from app.features.solicitacoes_cadastro.models import SituacaoSolicitacaoCadastr
 class SolicitacaoAprovar(BaseModel):
     # Só é preciso quando a solicitação (antiga) não tem telefone.
     contato: PessoaContatoCreate | None = None
+    # A equipe conferiu que é a mesma pessoa, apesar do nome diferente.
+    confirmar_nome_diferente: bool = False
 
 
 class SolicitacaoCadastroResumoResponse(BaseModel):

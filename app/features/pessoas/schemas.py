@@ -5,7 +5,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from pydantic_core import PydanticCustomError
 
 from app.features.composicao_familiar.schemas import ComposicaoFamiliarCreate
-from app.features.pessoas.models import TAMANHO_NUMERO_CONTATO
+from app.features.pessoas.models import TAMANHO_NOME, TAMANHO_NUMERO_CONTATO
 from app.shared.cpf import sem_pontuacao
 
 CONTATO_OBRIGATORIO = "Informe ao menos um contato."
@@ -26,12 +26,23 @@ def _validar_numero(numero: str) -> str:
 
 def _validar_cpf(cpf: str | None) -> str | None:
     cpf = sem_pontuacao(cpf)
-    # Só o tamanho: cadastro antigo com CPF incompleto continua podendo ser salvo.
+    # Só o tamanho: cadastro antigo com CPF inválido continua podendo ser salvo.
+    # CPF novo é conferido por inteiro em `identidade.py`.
     if cpf and len(cpf) > 11:
         raise PydanticCustomError("cpf_longo", "O CPF tem 11 números. Confira o que foi digitado.")
     return cpf
 
 
+def _validar_nome(nome: str) -> str:
+    nome = nome.strip()
+    if not 2 <= len(nome) <= TAMANHO_NOME:
+        raise PydanticCustomError(
+            "nome_invalido", f"O nome precisa ter de 2 a {TAMANHO_NOME} letras."
+        )
+    return nome
+
+
+NomeDigitado = Annotated[str, AfterValidator(_validar_nome)]
 CpfDigitado = Annotated[str | None, AfterValidator(_validar_cpf)]
 
 
@@ -78,7 +89,10 @@ class PessoaContatoResponse(PessoaContatoBase):
 
 
 class PessoaCreate(PessoaBase):
+    nome: NomeDigitado
     cpf: CpfDigitado = None
+    # A equipe conferiu que é a mesma pessoa, apesar do nome diferente.
+    confirmar_nome_diferente: bool = False
     # Composição familiar aninhada: a pessoa ainda não existe pra usar o
     # sub-recurso próprio (POST /pessoas/{id}/composicao-familiar), então o
     # front manda os membros junto na criação e o service grava tudo numa
@@ -97,7 +111,9 @@ class PessoaCreate(PessoaBase):
 
 
 class PessoaUpdate(PessoaBase):
+    nome: NomeDigitado
     cpf: CpfDigitado = None
+    confirmar_nome_diferente: bool = False
 
 
 class ItemAbertoResponse(BaseModel):

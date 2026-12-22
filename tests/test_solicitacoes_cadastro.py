@@ -15,7 +15,7 @@ def test_criar_solicitacao_nao_exige_login(client):
             "nome": "Ana Maria Bona",
             "data_nascimento": "1990-01-01",
             "telefone": "42999990000",
-            "cpf": "12345678900",
+            "cpf": "52998224725",
         },
     )
 
@@ -74,7 +74,7 @@ def test_aprovar_cria_pessoa_e_marca_situacao(client, db_session, usuario_assist
         data={
             "nome": "Ana Maria Bona",
             "data_nascimento": "1990-01-01",
-            "cpf": "12345678900",
+            "cpf": "52998224725",
             "telefone": "(42) 99999-0000",
         },
     )
@@ -95,7 +95,7 @@ def test_aprovar_cria_pessoa_e_marca_situacao(client, db_session, usuario_assist
         f"/api/pessoas/{corpo['id_pessoa']}", headers=cabecalho(usuario_assistente)
     ).json()
     assert pessoa["nome"] == "Ana Maria Bona"
-    assert pessoa["cpf"] == "12345678900"
+    assert pessoa["cpf"] == "52998224725"
     assert pessoa["telefone_principal"] == "(42) 99999-0000"
 
 

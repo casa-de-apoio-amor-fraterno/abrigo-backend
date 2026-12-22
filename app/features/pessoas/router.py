@@ -1,12 +1,12 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.features.auth.dependencies import ASSISTENTE_SOCIAL, UsuarioLogado, usuario_atual
-from app.features.pessoas import service
+from app.features.pessoas import identidade, service
 from app.features.pessoas.schemas import (
     PessoaContatoCreate,
     PessoaContatoResponse,
@@ -45,12 +45,16 @@ def listar(
     return {"items": [PessoaResumoResponse.model_validate(p) for p in itens], "total": total}
 
 
-@router.get("/{pessoa_id}", response_model=PessoaResponse, dependencies=[Depends(usuario_atual)])
-def buscar(pessoa_id: int, db: Session = Depends(get_db)) -> PessoaResponse:
+@router.get("/{pessoa_id}", response_model=PessoaResponse)
+def buscar(
+    pessoa_id: int,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+) -> PessoaResponse:
     pessoa = service.buscar(db, pessoa_id)
     if pessoa is None:
         raise HTTPException(status_code=404, detail="Pessoa não encontrada")
-    return PessoaResponse.model_validate(pessoa)
+    return PessoaResponse.model_validate(identidade.atualizar_copia(db, pessoa, usuario.token))
 
 
 @router.post(
@@ -60,7 +64,7 @@ def criar(
     dados: PessoaCreate,
     usuario: UsuarioLogado = Depends(usuario_atual),
     db: Session = Depends(get_db),
-) -> PessoaResponse:
+) -> PessoaResponse | JSONResponse:
     # Exige login: o auto-cadastro público de verdade é
     # `POST /api/solicitacoes-cadastro`, que passa por aprovação de um
     # usuário logado antes de virar `Pessoa` (ver
@@ -69,18 +73,28 @@ def criar(
     # aquele fluxo de aprovação.
     if dados.composicao_familiar and usuario.perfil != ASSISTENTE_SOCIAL:
         raise HTTPException(status_code=403, detail="Acesso restrito a este perfil")
-    return PessoaResponse.model_validate(service.criar(db, dados))
+    try:
+        return PessoaResponse.model_validate(service.criar(db, dados, usuario.token))
+    except identidade.ERROS as exc:
+        return identidade.resposta_de_erro(exc)
 
 
-@router.put("/{pessoa_id}", response_model=PessoaResponse, dependencies=[Depends(usuario_atual)])
-def atualizar(pessoa_id: int, dados: PessoaUpdate, db: Session = Depends(get_db)) -> PessoaResponse:
+@router.put("/{pessoa_id}", response_model=PessoaResponse)
+def atualizar(
+    pessoa_id: int,
+    dados: PessoaUpdate,
+    usuario: UsuarioLogado = Depends(usuario_atual),
+    db: Session = Depends(get_db),
+) -> PessoaResponse | JSONResponse:
     pessoa = service.buscar(db, pessoa_id)
     if pessoa is None:
         raise HTTPException(status_code=404, detail="Pessoa não encontrada")
     try:
-        return PessoaResponse.model_validate(service.atualizar(db, pessoa, dados))
+        return PessoaResponse.model_validate(service.atualizar(db, pessoa, dados, usuario.token))
     except service.ContatoObrigatorio as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except identidade.ERROS as exc:
+        return identidade.resposta_de_erro(exc)
 
 
 @router.delete("/{pessoa_id}", status_code=204, dependencies=[Depends(usuario_atual)])

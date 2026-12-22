@@ -1,4 +1,5 @@
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -28,6 +29,12 @@ class Settings(BaseSettings):
     smtp_senha: SecretStr = SecretStr("")
     smtp_seguranca: Literal["starttls", "ssl", "nenhuma"] = "starttls"
     email_remetente: str = ""
+
+    @property
+    def api_caaf(self) -> str:
+        """Endereço do backend do CAAF, o mesmo que entrega a chave pública."""
+        partes = urlsplit(self.caaf_jwks_url)
+        return f"{partes.scheme}://{partes.netloc}"
 
     @property
     def email_configurado(self) -> bool:

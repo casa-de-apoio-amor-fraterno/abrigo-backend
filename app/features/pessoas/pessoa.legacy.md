@@ -196,3 +196,23 @@ Pedidos da equipe:
   tela de cadastro no frontend ainda não (só a consulta). ETL testado de
   ponta a ponta contra o dump real de produção (ver
   `docs/migracao-postgres.md`).
+
+## Cadastro único no CAAF (feature nova, 2026-12-22)
+
+O nome e o CPF são do cadastro `pessoa` do CAAF. O Abrigo guarda o código
+(`caaf_id`) e uma cópia dos dois. Nenhum outro dado do atendido sai daqui.
+
+- Cadastrar uma pessoa, aprovar uma solicitação e corrigir nome ou CPF gravam nos
+  dois lugares. Sem o CAAF, nada é salvo. Os outros campos não dependem dele.
+- A ligação entre setores é só por CPF igual. Se o nome não confere, a equipe
+  confere e confirma, e passa a valer o nome do CAAF.
+- Nenhuma tela diz que a pessoa está em outro setor.
+- CPF novo precisa ser válido e não pode estar em outra ficha ativa.
+- Correção de nome feita em outro setor chega ao abrir a ficha.
+- Ficha desativada passa a ligação para a nova ficha com o mesmo CPF.
+
+**Cadastros antigos:** são ligados quando alguém os salva. No dump de 2026-09-09,
+341 de 5.326 têm CPF inválido e 127 CPFs estão em mais de uma ficha (em 34, com
+nomes diferentes). Essas fichas continuam podendo ser salvas, mas só são ligadas
+depois que a equipe corrige o CPF ou desativa a ficha em dobro. Não há ligação em
+massa: nome que não confere precisa de alguém para conferir.
