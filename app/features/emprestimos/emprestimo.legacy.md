@@ -196,6 +196,8 @@ Sem equivalente no legado: o sistema antigo só tinha uma pessoa por empréstimo
 - Falha no envio não desfaz a assinatura. A situação fica em
   `emprestimo_contrato.envio_*` e no histórico, sem o endereço, e dá para
   reenviar.
+- O desenho do e-mail está em `app/shared/emails/modelo.mjml`; o `modelo.html` é
+  gerado dele. Cada mensagem leva também a versão em texto puro.
 - O servidor vem só das variáveis `SMTP_*` e `EMAIL_REMETENTE`. Sem elas, o
   envio fica desligado e a tela avisa.
 
