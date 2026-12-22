@@ -20,8 +20,13 @@ def bia(db_session) -> Usuario:
     return usuario
 
 
-def _acoes(client, usuario, **params) -> list[str]:
-    r = client.get("/api/atividades", params=params, headers=cabecalho(usuario))
+def _administrador(usuario) -> dict[str, str]:
+    setores = {"abrigo": "geral", "caaf": "administrador"}
+    return cabecalho_token(sub=str(usuario.caaf_id), nome=usuario.nome, setores=setores)
+
+
+def _acoes(client, usuario, headers=None, **params) -> list[str]:
+    r = client.get("/api/atividades", params=params, headers=headers or cabecalho(usuario))
     assert r.status_code == 200, r.text
     return [a["acao"] for a in r.json()]
 
@@ -51,7 +56,8 @@ def test_estadia_sem_nome_de_atendido(client, db_session, bia):
 
     r = client.get("/api/atividades", headers=h)
     assert [a["acao"] for a in r.json()] == ["Estadia encerrada", "Estadia cadastrada"]
-    assert set(r.json()[0]) == {"quando", "acao", "autor", "caminho"}
+    assert set(r.json()[0]) == {"quando", "acao", "autor", "tipo", "caminho"}
+    assert r.json()[0]["tipo"] == "estadia"
     assert r.json()[0]["autor"] == "Bia"
     assert r.json()[0]["caminho"] == f"/estadias/{estadia}/editar"
     assert r.json()[0]["quando"].endswith("Z")
@@ -87,6 +93,8 @@ def test_emprestimo_com_varios_materiais_vira_uma_linha(client, db_session, bia)
         "Material incluído em empréstimo",
         "Empréstimo solidário cadastrado",
     ]
+    assert len(_acoes(client, bia, tipo="emprestimo")) == 3
+    assert _acoes(client, bia, tipo="estadia") == []
 
 
 def test_cadastro_real_de_emprestimo(client, db_session, bia):
@@ -124,8 +132,11 @@ def test_autor_antigo_tipo_desconhecido_e_limite(client, db_session, bia, usuari
             )
         )
     db_session.commit()
-    r = client.get("/api/atividades", headers=cabecalho(bia))
+    todas = _administrador(bia)
+    r = client.get("/api/atividades", headers=todas)
     assert {a["autor"] for a in r.json()} == {"Usuário antigo"}
     assert "Texto livre" not in r.text
-    assert _acoes(client, bia, limite=2) == ["Estadia encerrada", "Estadia alterada"]
+    # Quem não é administrador vê só o que fez.
+    assert _acoes(client, bia) == []
+    assert _acoes(client, bia, todas, limite=2) == ["Estadia encerrada", "Estadia alterada"]
     assert client.get("/api/atividades?limite=51", headers=cabecalho(bia)).status_code == 422

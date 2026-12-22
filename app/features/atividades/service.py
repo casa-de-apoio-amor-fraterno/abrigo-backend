@@ -29,16 +29,19 @@ _MESMO_MOMENTO = timedelta(minutes=1)
 _FOLGA = 5
 
 
-def _ultimas(db: Session, modelo, tipos: dict[str, str], limite: int) -> list:
-    return list(
-        db.scalars(
-            select(modelo)
-            .options(joinedload(modelo.usuario))
-            .where(modelo.tipo.in_(tipos))
-            .order_by(modelo.data_cadastro.desc(), modelo.id.desc())
-            .limit(limite * _FOLGA)
-        )
+def _ultimas(
+    db: Session, modelo, tipos: dict[str, str], limite: int, id_usuario: int | None
+) -> list:
+    consulta = (
+        select(modelo)
+        .options(joinedload(modelo.usuario))
+        .where(modelo.tipo.in_(tipos))
+        .order_by(modelo.data_cadastro.desc(), modelo.id.desc())
+        .limit(limite * _FOLGA)
     )
+    if id_usuario is not None:
+        consulta = consulta.where(modelo.id_usuario == id_usuario)
+    return list(db.scalars(consulta))
 
 
 def _acao_emprestimo(registro: EmprestimoHistorico) -> str:
@@ -48,13 +51,19 @@ def _acao_emprestimo(registro: EmprestimoHistorico) -> str:
     return EMPRESTIMO[registro.tipo]
 
 
-def listar(db: Session, limite: int) -> list[AtividadeResponse]:
+def listar(
+    db: Session, limite: int, id_usuario: int | None = None, tipos: list[str] | None = None
+) -> list[AtividadeResponse]:
+    """Com `id_usuario`, só o que essa pessoa fez; com `tipos`, só esses assuntos."""
+    tipos = tipos or ["estadia", "emprestimo"]
     linhas = [
         (r, ESTADIA[r.tipo], f"/estadias/{r.id_estadia}/editar")
-        for r in _ultimas(db, EstadiaHistorico, ESTADIA, limite)
+        for r in _ultimas(db, EstadiaHistorico, ESTADIA, limite, id_usuario)
+        if "estadia" in tipos
     ] + [
         (r, _acao_emprestimo(r), f"/emprestimos/{r.id_emprestimo}/editar")
-        for r in _ultimas(db, EmprestimoHistorico, EMPRESTIMO, limite)
+        for r in _ultimas(db, EmprestimoHistorico, EMPRESTIMO, limite, id_usuario)
+        if "emprestimo" in tipos
     ]
     # Do mais antigo para o mais novo: assim o cadastro vem antes dos materiais dele.
     linhas.sort(key=lambda linha: (linha[0].data_cadastro, linha[0].id))
@@ -75,6 +84,7 @@ def listar(db: Session, limite: int) -> list[AtividadeResponse]:
                 quando=quando.replace(tzinfo=UTC),
                 acao=acao,
                 autor=registro.nome_usuario,
+                tipo="estadia" if isinstance(registro, EstadiaHistorico) else "emprestimo",
                 caminho=caminho,
             )
         )
