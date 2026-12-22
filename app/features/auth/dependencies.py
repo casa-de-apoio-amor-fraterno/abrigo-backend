@@ -23,6 +23,9 @@ class UsuarioLogado:
     nome: str
     # Vem sempre do token; a coluna `usuario.perfil` é só histórico.
     perfil: str
+    # Administrador do CAAF. O Abrigo não tem perfil de gerente; não muda o que
+    # a pessoa pode fazer aqui, só o que ela vê nas atividades recentes.
+    administrador: bool = False
 
 
 def usuario_atual(
@@ -44,7 +47,12 @@ def usuario_atual(
         raise HTTPException(status_code=403, detail="Sem acesso ao Abrigo")
 
     usuario = usuarios_service.obter_ou_criar(db, caaf_id, dados.get("nome", ""))
-    return UsuarioLogado(id=usuario.id, nome=usuario.nome, perfil=perfil)
+    return UsuarioLogado(
+        id=usuario.id,
+        nome=usuario.nome,
+        perfil=perfil,
+        administrador=dados["setores"].get("caaf") == "administrador",
+    )
 
 
 def exigir_perfil(*perfis: str):
