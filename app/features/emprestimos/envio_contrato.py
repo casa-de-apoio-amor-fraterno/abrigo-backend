@@ -15,6 +15,7 @@ from app.features.emprestimos import service
 from app.features.emprestimos.models import Emprestimo, EmprestimoContrato
 from app.features.parametros.service import emails_diretoria
 from app.shared import email
+from app.shared.modelo_email import Conteudo
 
 logger = logging.getLogger("app")
 
@@ -51,33 +52,64 @@ def _marcar(contrato: EmprestimoContrato, destino: Destino, situacao: str) -> No
     setattr(contrato, f"envio_{destino}", situacao)
 
 
-def _mensagem(db: Session, contrato: EmprestimoContrato, destino: Destino) -> tuple[str, str, str]:
+def _mensagem(
+    db: Session, contrato: EmprestimoContrato, destino: Destino, recem_assinado: bool
+) -> tuple[Conteudo, str]:
     renovacao = contrato.tipo == "Renovação"
     documento = "termo de renovação" if renovacao else "contrato"
     emprestimo = db.get(Emprestimo, contrato.id_emprestimo)
-    numero = emprestimo.numero_contrato or f"#{emprestimo.id}"
+    assinante = service.quem_assina(db, emprestimo)
+
+    linhas = [("Contrato", emprestimo.numero_contrato or f"#{emprestimo.id}")]
+    if destino == "diretoria":
+        linhas.append(("Assinado por", assinante.nome))
+    if assinante.beneficiario:
+        linhas.append(("Para uso de", assinante.beneficiario))
+    # Num reenvio, itens e prazo do empréstimo podem já não ser os do PDF.
+    if recem_assinado:
+        itens = [
+            i.descricao_material
+            for i in service.listar_itens(db, emprestimo.id)
+            if i.situacao != "Devolvido" and i.descricao_material
+        ]
+        if itens:
+            linhas.append(("Material" if len(itens) == 1 else "Materiais", ", ".join(itens)))
+        if emprestimo.data_devolucao:
+            linhas.append(("Devolver até", f"{emprestimo.data_devolucao:%d/%m/%Y}"))
 
     if destino == "assinante":
-        nome = service.quem_assina(db, emprestimo).nome
-        inicio = f"Olá, {nome}!\n\nSegue em anexo a sua cópia do {documento} assinado"
+        conteudo = Conteudo(
+            assunto=f"Cópia do {documento} do Empréstimo Solidário",
+            secao="Empréstimo Solidário",
+            titulo=f"Seu {documento} está assinado",
+            texto=f"Olá, {assinante.nome}! Recebemos a sua assinatura.",
+            linhas=linhas,
+            anexo="A sua cópia está anexada a este e-mail, em PDF. Guarde para consultar depois.",
+            aviso="Precisa de mais prazo ou não reconhece este empréstimo? Ligue para o Abrigo.",
+        )
     else:
-        inicio = f"Segue em anexo a cópia do {documento} assinado"
-    texto = (
-        f"{inicio} do Empréstimo Solidário ({numero}).\n\n"
-        "Casa de Apoio Amor Fraterno\n"
-        "Abrigo: (42) 3522-7765\n"
-    )
+        conteudo = Conteudo(
+            assunto=f"Cópia do {documento} do Empréstimo Solidário",
+            secao="Empréstimo Solidário",
+            titulo=f"{documento.capitalize()} assinado",
+            texto=f"Um {documento} do Empréstimo Solidário foi assinado.",
+            linhas=linhas,
+            anexo="A cópia assinada está anexada a este e-mail, em PDF.",
+            aviso="O documento tem dados pessoais. Não encaminhe para fora da instituição.",
+        )
     arquivo = "termo-renovacao" if renovacao else "contrato-emprestimo"
-    return (
-        f"Cópia do {documento} do Empréstimo Solidário",
-        texto,
-        f"{arquivo}-{emprestimo.id}.pdf",
-    )
+    return conteudo, f"{arquivo}-{emprestimo.id}.pdf"
 
 
-def _enviar(db: Session, contrato: EmprestimoContrato, destino: Destino, id_usuario: int) -> None:
+def _enviar(
+    db: Session,
+    contrato: EmprestimoContrato,
+    destino: Destino,
+    id_usuario: int,
+    recem_assinado: bool = False,
+) -> None:
     enderecos = _enderecos(db, contrato, destino)
-    assunto, texto, arquivo = _mensagem(db, contrato, destino)
+    conteudo, arquivo = _mensagem(db, contrato, destino, recem_assinado)
     pdf = contrato.pdf
     # Encerra a transação: o servidor de e-mail pode demorar.
     db.commit()
@@ -86,7 +118,7 @@ def _enviar(db: Session, contrato: EmprestimoContrato, destino: Destino, id_usua
     motivo = "não há endereço cadastrado"
     for endereco in enderecos:
         try:
-            email.enviar(endereco, assunto, texto, arquivo, pdf)
+            email.enviar(endereco, conteudo, arquivo, pdf)
             enviados += 1
         except email.EnvioFalhou as exc:
             motivo = str(exc)
@@ -119,7 +151,8 @@ def _enviar_em_segundo_plano(
     for destino in destinos:
         with fabrica() as db:
             try:
-                _enviar(db, db.get(EmprestimoContrato, contrato_id), destino, id_usuario)
+                contrato = db.get(EmprestimoContrato, contrato_id)
+                _enviar(db, contrato, destino, id_usuario, recem_assinado=True)
             except Exception as exc:  # noqa: BLE001 - a assinatura já valeu; só registra
                 # Sem o texto do erro, que pode trazer dados do contrato.
                 logger.error("Envio do contrato %s falhou: %s", contrato_id, type(exc).__name__)

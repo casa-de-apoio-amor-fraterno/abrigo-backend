@@ -1,10 +1,15 @@
 import logging
+import re
+from datetime import date
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import select
 
 from app.core.config import Settings, settings
 from app.features.emprestimos import envio_contrato
+from app.features.emprestimos.models import Emprestimo, EmprestimoItem
+from app.features.materiais.models import Material
 from tests.caaf import cabecalho
 from tests.smtp_falso import ServidorFalso
 from tests.test_emprestimo_contrato import _assinatura_base64, _criar_emprestimo
@@ -87,6 +92,47 @@ def test_link_e_renovacao_tambem_enviam(client, smtp, cenario):
     assert _assinar(client, url, headers, tipo="Renovação").status_code == 201
     assert len(smtp.recebidas) == 6
     assert "termo de renovação" in smtp.recebidas[-1][1]["Subject"]
+
+
+def test_html_e_texto_trazem_o_mesmo_resumo(client, smtp, cenario, db_session):
+    url, headers = cenario
+    emprestimo = db_session.scalar(select(Emprestimo))
+    emprestimo.numero_contrato = "7/2026 <b>"
+    emprestimo.data_devolucao = date(2026, 3, 9)
+    id_material = db_session.scalar(select(Material.id))
+    db_session.add(
+        EmprestimoItem(id_emprestimo=emprestimo.id, id_material=id_material, situacao="Pendente")
+    )
+    db_session.commit()
+    contrato = _assinar(client, url, headers, email=ASSINANTE).json()
+
+    para_quem_assinou, para_a_diretoria = (m for _, m in smtp.recebidas[:2])
+    texto = para_quem_assinou.get_body(("plain",)).get_content()
+    parte_html = para_quem_assinou.get_body(("related",))
+    pagina = para_quem_assinou.get_body(("html",)).get_content()
+    for trecho in ("Olá, Maria da Silva!", "Cadeira de rodas", "09/03/2026", "3522-7765"):
+        assert trecho in texto
+        assert trecho in pagina
+    # Texto digitado não vira HTML, e nenhum campo do molde sobra.
+    assert "7/2026 <b>" in texto
+    assert "7/2026 &lt;b&gt;" in pagina
+    assert "$" not in pagina
+    assert "linha -->" not in pagina
+    # A imagem vai dentro da mensagem: abrir o e-mail não chama nenhum site.
+    (imagem,) = parte_html.iter_attachments()
+    assert imagem["Content-ID"] == "<cabecalho>"
+    assert 'src="cid:cabecalho"' in pagina
+    assert not re.search(r"(src|href)=\"https?:|@import|url\(", pagina)
+    assert "Assinado por: Maria da Silva" in para_a_diretoria.get_body(("plain",)).get_content()
+
+    client.post(
+        f"{url}/contratos/{contrato['id']}/reenviar",
+        json={"destino": "assinante"},
+        headers=headers,
+    )
+    reenviado = smtp.recebidas[-1][1].get_body(("plain",)).get_content()
+    assert "7/2026" in reenviado
+    assert "Devolver até" not in reenviado
 
 
 def test_sem_email_de_quem_assina_vai_so_para_a_diretoria(client, smtp, cenario):

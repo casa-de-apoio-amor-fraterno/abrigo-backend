@@ -1,0 +1,88 @@
+<mjml lang="pt-BR">
+  <!-- Molde de todos os e-mails. O sistema usa o modelo.html, gerado daqui:
+       npx mjml@4 app/shared/emails/modelo.mjml -o app/shared/emails/modelo.html
+       O que começa com $ e o trecho entre "linha" e "/linha" são preenchidos
+       em app/shared/modelo_email.py. -->
+  <mj-head>
+    <mj-title>$titulo</mj-title>
+    <mj-preview>$previa</mj-preview>
+    <mj-attributes>
+      <mj-all font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" />
+      <mj-text color="#2b2b2b" font-size="16px" line-height="24px" padding="0" />
+      <mj-section padding="0" />
+      <mj-column padding="0" />
+    </mj-attributes>
+    <mj-raw>
+      <meta name="color-scheme" content="light" />
+      <meta name="supported-color-schemes" content="light" />
+    </mj-raw>
+    <!-- Cor do nome que aparece quando o leitor bloqueia a imagem. -->
+    <mj-style inline="inline">
+      .cabecalho img { color: #ffffff; }
+    </mj-style>
+    <mj-style>
+      @media only screen and (max-width: 479px) {
+        .conteudo > table > tbody > tr > td { padding-left: 24px !important; padding-right: 24px !important; }
+      }
+    </mj-style>
+  </mj-head>
+  <mj-body background-color="#e9f1f0" width="600px">
+    <mj-section padding="24px 0 0">
+      <mj-column></mj-column>
+    </mj-section>
+    <mj-section background-color="#278f89" border-radius="16px 16px 0 0">
+      <mj-column>
+        <mj-image
+          src="cid:cabecalho"
+          alt="Casa de Apoio Amor Fraterno"
+          width="600px"
+          padding="0"
+          border-radius="16px 16px 0 0"
+          font-size="20px"
+          css-class="cabecalho"
+        />
+      </mj-column>
+    </mj-section>
+
+    <mj-section css-class="conteudo" background-color="#ffffff" padding="36px 40px 32px" border-radius="0 0 16px 16px">
+      <mj-column>
+        <mj-text color="#1f7a75" font-size="13px" font-weight="700" line-height="18px" padding="0 0 8px">
+          $secao
+        </mj-text>
+        <mj-text padding="0 0 16px">
+          <h1 style="margin: 0; font-size: 26px; line-height: 32px; font-weight: 700;">$titulo</h1>
+        </mj-text>
+        <mj-text padding="0 0 24px">$texto</mj-text>
+
+        <mj-table
+          container-background-color="#eef7f6"
+          padding="8px 20px"
+          font-size="15px"
+          line-height="22px"
+          color="#2b2b2b"
+        >
+          <!-- linha -->
+          <tr>
+            <td style="padding: 10px 12px 10px 0; width: 38%; color: #4f6361; font-size: 14px; vertical-align: top;">$rotulo</td>
+            <td style="padding: 10px 0; font-weight: 700; vertical-align: top; word-break: break-word;">$valor</td>
+          </tr>
+          <!-- /linha -->
+        </mj-table>
+
+        <mj-text padding="24px 0 0">$anexo</mj-text>
+        <mj-text color="#5c6b6a" font-size="14px" line-height="21px" padding="16px 0 0">$aviso</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section padding="24px 24px 40px">
+      <mj-column>
+        <mj-text align="center" color="#4f6361" font-size="13px" line-height="20px">
+          <strong>Casa de Apoio Amor Fraterno</strong><br />
+          R. Dom Pedro II, 140, Cidade Nova, Porto União/SC<br />
+          Abrigo:
+          <a href="tel:+554235227765" style="color: #1f7a75; text-decoration: none;">(42) 3522-7765</a>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

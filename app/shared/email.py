@@ -15,6 +15,7 @@ from pydantic import AfterValidator
 from pydantic_core import PydanticCustomError
 
 from app.core.config import settings
+from app.shared.modelo_email import CABECALHO_PNG, Conteudo
 
 TEMPO_LIMITE_SEGUNDOS = 20
 TAMANHO_MAXIMO = 254
@@ -57,18 +58,22 @@ def _conectar() -> smtplib.SMTP:
     return smtplib.SMTP(settings.smtp_servidor, porta, timeout=TEMPO_LIMITE_SEGUNDOS)
 
 
-def enviar(destinatario: str, assunto: str, texto: str, nome_anexo: str, pdf: bytes) -> None:
+def enviar(destinatario: str, conteudo: Conteudo, nome_anexo: str, pdf: bytes) -> None:
     """Uma mensagem para um único endereço, com um PDF anexado."""
     if not envio_configurado():
         raise EnvioFalhou("o envio de e-mails está desligado")
 
     mensagem = EmailMessage()
-    mensagem["Subject"] = assunto
+    mensagem["Subject"] = conteudo.assunto
     mensagem["From"] = formataddr((NOME_REMETENTE, settings.email_remetente))
     mensagem["To"] = destinatario
     # Sem o domínio, o Message-ID levaria o nome do computador do servidor.
     mensagem["Message-ID"] = make_msgid(domain=settings.email_remetente.rsplit("@", 1)[-1])
-    mensagem.set_content(texto)
+    mensagem.set_content(conteudo.em_texto())
+    mensagem.add_alternative(conteudo.em_html(), subtype="html")
+    mensagem.get_body(("html",)).add_related(
+        CABECALHO_PNG, maintype="image", subtype="png", cid="<cabecalho>", disposition="inline"
+    )
     mensagem.add_attachment(pdf, maintype="application", subtype="pdf", filename=nome_anexo)
 
     try:
