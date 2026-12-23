@@ -20,9 +20,10 @@ from app.core import rate_limit
 from app.core.database import Base, get_db
 from app.features.auth import token as token_caaf
 from app.features.materiais_locais.models import MaterialLocal
+from app.features.pessoas import pessoa_caaf
 from app.features.usuarios.models import Usuario
 from app.main import app
-from tests.caaf import CHAVE
+from tests.caaf import CHAVE, PessoasDoCaaf
 
 
 @pytest.fixture(autouse=True)
@@ -102,3 +103,10 @@ def usuario_geral(db_session) -> Usuario:
     db_session.commit()
     db_session.refresh(usuario)
     return usuario
+
+
+@pytest.fixture(autouse=True)
+def pessoas_caaf(monkeypatch) -> PessoasDoCaaf:
+    caaf = PessoasDoCaaf()
+    monkeypatch.setattr(pessoa_caaf.httpx, "request", caaf.request)
+    return caaf

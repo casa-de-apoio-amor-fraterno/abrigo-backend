@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -26,6 +26,8 @@ class UsuarioLogado:
     # Administrador do CAAF. O Abrigo não tem perfil de gerente; não muda o que
     # a pessoa pode fazer aqui, só o que ela vê nas atividades recentes.
     administrador: bool = False
+    # Para chamar o CAAF em nome desta pessoa. Fora do `repr`: não pode ir para o log.
+    token: str = field(default="", repr=False)
 
 
 def usuario_atual(
@@ -52,6 +54,7 @@ def usuario_atual(
         nome=usuario.nome,
         perfil=perfil,
         administrador=dados["setores"].get("caaf") == "administrador",
+        token=credenciais.credentials,
     )
 
 

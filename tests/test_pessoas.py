@@ -110,7 +110,7 @@ def test_criar_e_buscar_pessoa(client, usuario_assistente):
         "/api/pessoas",
         json={
             "nome": "Ana Paula",
-            "cpf": "33333333333",
+            "cpf": "52998224725",
             "data_nascimento": "1995-03-20",
             "contatos": [CONTATO],
         },

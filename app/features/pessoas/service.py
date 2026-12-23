@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.features.composicao_familiar.models import ComposicaoFamiliar
 from app.features.emprestimos.models import Emprestimo, EmprestimoItem
 from app.features.materiais.models import Material
+from app.features.pessoas import identidade
 from app.features.pessoas.models import Pessoa, PessoaContato
 from app.features.pessoas.schemas import (
     PessoaContatoCreate,
@@ -149,8 +150,10 @@ def buscar(db: Session, pessoa_id: int) -> Pessoa | None:
     return db.get(Pessoa, pessoa_id)
 
 
-def criar(db: Session, dados: PessoaCreate) -> Pessoa:
-    campos_pessoa = dados.model_dump(exclude={"composicao_familiar", "contatos"})
+def criar(db: Session, dados: PessoaCreate, token: str) -> Pessoa:
+    campos_pessoa = dados.model_dump(
+        exclude={"composicao_familiar", "contatos", "confirmar_nome_diferente"}
+    )
     pessoa = Pessoa(**campos_pessoa, data_cadastro=date.today())
     db.add(pessoa)
     db.flush()  # gera pessoa.id sem fechar a transação, pra usar como FK abaixo
@@ -161,20 +164,37 @@ def criar(db: Session, dados: PessoaCreate) -> Pessoa:
     for contato in dados.contatos:
         db.add(PessoaContato(id_pessoa=pessoa.id, **contato.model_dump()))
 
+    db.flush()
+    identidade.ligar(db, pessoa, nome_conferido=dados.confirmar_nome_diferente, token=token)
     db.commit()
     db.refresh(pessoa)
     return pessoa
 
 
-def atualizar(db: Session, pessoa: Pessoa, dados: PessoaUpdate) -> Pessoa:
+def atualizar(db: Session, pessoa: Pessoa, dados: PessoaUpdate, token: str) -> Pessoa:
+    # Trava a ficha: duas correções ao mesmo tempo deixariam o CAAF com uma e o
+    # Abrigo com a outra.
+    db.refresh(pessoa, with_for_update=True)
     # Há pessoas antigas sem contato: abrem e aparecem na lista, mas só podem
     # ser salvas depois de ganhar um (POST /pessoas/{id}/contatos).
     if not pessoa.contatos:
         raise ContatoObrigatorio("Informe ao menos um contato antes de salvar.")
     # O hospital não está mais nesta tela (fica na estadia). O que já foi gravado
     # não pode ser apagado por ela.
-    for campo, valor in dados.model_dump(exclude={"id_hospital"}).items():
+    antes = (pessoa.nome, pessoa.cpf)
+    for campo, valor in dados.model_dump(
+        exclude={"id_hospital", "confirmar_nome_diferente"}
+    ).items():
         setattr(pessoa, campo, valor)
+    db.flush()
+    if pessoa.caaf_id is None or (pessoa.nome, pessoa.cpf) != antes:
+        identidade.ligar(
+            db,
+            pessoa,
+            cpf_aceito=antes[1],
+            nome_conferido=dados.confirmar_nome_diferente,
+            token=token,
+        )
     db.commit()
     db.refresh(pessoa)
     return pessoa

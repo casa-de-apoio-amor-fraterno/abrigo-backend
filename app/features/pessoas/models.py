@@ -6,6 +6,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 TAMANHO_NUMERO_CONTATO = 60
+TAMANHO_NOME = 150  # o mesmo do CAAF
 
 
 class Pessoa(Base):
@@ -23,7 +24,10 @@ class Pessoa(Base):
     __tablename__ = "pessoa"
 
     id: Mapped[int] = mapped_column("id_pessoa", primary_key=True)
-    nome: Mapped[str] = mapped_column(String(60))
+    # Código da pessoa no cadastro único do CAAF. Nome e CPF são cópias de lá: só
+    # `identidade.py` os grava. Vazio nos cadastros antigos ainda não ligados.
+    caaf_id: Mapped[int | None] = mapped_column(unique=True, index=True, nullable=True)
+    nome: Mapped[str] = mapped_column(String(TAMANHO_NOME))
     data_nascimento: Mapped[date] = mapped_column(Date)
     rg: Mapped[str | None] = mapped_column(String(15), nullable=True)
     cpf: Mapped[str | None] = mapped_column(String(11), nullable=True)
