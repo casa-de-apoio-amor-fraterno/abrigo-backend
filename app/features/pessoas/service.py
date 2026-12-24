@@ -65,6 +65,7 @@ def listar(
     cadastro_fim: date | None = None,
     com_emprestimo_aberto: bool = False,
     sem_contato: bool = False,
+    conferir_cpf: bool = False,
     skip: int = 0,
     take: int = 50,
 ) -> tuple[list[Pessoa], int]:
@@ -94,10 +95,18 @@ def listar(
         )
     if sem_contato:
         consulta = consulta.where(~Pessoa.contatos.any())
+    ordem = [Pessoa.nome, Pessoa.id]
+    problemas = identidade.problemas_de_cpf(db) if conferir_cpf else {}
+    if conferir_cpf:
+        consulta = consulta.where(Pessoa.id.in_(problemas))
+        # Pelo CPF: as fichas em dobro ficam uma embaixo da outra.
+        ordem.insert(0, somente_digitos(Pessoa.cpf))
 
     total = db.scalar(select(func.count()).select_from(consulta.subquery())) or 0
-    itens = db.scalars(consulta.order_by(Pessoa.nome, Pessoa.id).offset(skip).limit(take)).all()
-    return list(itens), total
+    itens = list(db.scalars(consulta.order_by(*ordem).offset(skip).limit(take)))
+    for pessoa in itens:
+        pessoa.problema_cpf = problemas.get(pessoa.id)  # type: ignore[attr-defined]
+    return itens, total
 
 
 def anexar_emprestimos_abertos(db: Session, pessoas: list[Pessoa]) -> list[Pessoa]:

@@ -214,5 +214,8 @@ O nome e o CPF são do cadastro `pessoa` do CAAF. O Abrigo guarda o código
 **Cadastros antigos:** são ligados quando alguém os salva. No dump de 2026-09-09,
 341 de 5.326 têm CPF inválido e 127 CPFs estão em mais de uma ficha (em 34, com
 nomes diferentes). Essas fichas continuam podendo ser salvas, mas só são ligadas
-depois que a equipe corrige o CPF ou desativa a ficha em dobro. Não há ligação em
-massa: nome que não confere precisa de alguém para conferir.
+depois que a equipe corrige o CPF ou o deixa só na ficha certa. A API também
+desativa uma ficha, mas as telas ainda não têm esse botão. Não há ligação em
+massa: nome que não confere precisa de alguém para conferir. O filtro "Conferir
+CPF" da lista (`conferir_cpf`) mostra essas fichas, com o motivo, e deixa as
+repetidas uma embaixo da outra.

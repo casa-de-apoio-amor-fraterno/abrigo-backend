@@ -3,6 +3,9 @@
 O Abrigo guarda o código da pessoa no CAAF (`caaf_id`) e uma cópia do nome e do
 CPF, para buscar rápido. Regras em `pessoa.legacy.md`."""
 
+from collections import Counter
+from typing import Literal
+
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
@@ -13,6 +16,8 @@ from app.features.auth.token import CaafIndisponivel
 from app.features.pessoas import pessoa_caaf
 from app.features.pessoas.models import Pessoa
 from app.shared.cpf import cpf_valido, sem_pontuacao
+
+ProblemaCpf = Literal["invalido", "repetido"]
 
 
 class CpfEmUso(Exception):
@@ -28,6 +33,22 @@ def _tem_outra_ativa(db: Session, pessoa: Pessoa) -> bool:
         Pessoa.cpf == pessoa.cpf, Pessoa.id != pessoa.id, Pessoa.ativo.is_(True)
     )
     return db.scalar(consulta.limit(1)) is not None
+
+
+def problemas_de_cpf(db: Session) -> dict[int, ProblemaCpf]:
+    """Fichas ativas que a equipe precisa conferir: as que `_ligar` não ligaria."""
+    linhas = db.execute(
+        select(Pessoa.id, Pessoa.cpf).where(Pessoa.ativo.is_(True), Pessoa.cpf.is_not(None))
+    )
+    cpfs = {id_: cpf for id_, bruto in linhas if (cpf := sem_pontuacao(bruto))}
+    vezes = Counter(cpfs.values())
+    problemas: dict[int, ProblemaCpf] = {}
+    for id_, cpf in cpfs.items():
+        if not cpf_valido(cpf):
+            problemas[id_] = "invalido"
+        elif vezes[cpf] > 1:
+            problemas[id_] = "repetido"
+    return problemas
 
 
 def _copiar(db: Session, pessoa: Pessoa, do_caaf: pessoa_caaf.PessoaCaaf) -> None:
