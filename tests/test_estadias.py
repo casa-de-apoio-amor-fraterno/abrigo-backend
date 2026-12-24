@@ -13,6 +13,8 @@ from app.features.quartos.models import Quarto
 from app.features.usuarios.models import Usuario
 from tests.caaf import cabecalho
 
+pytestmark = pytest.mark.usefixtures("hoje_fixo")
+
 
 def _criar_dependencias(db_session) -> dict:
     pessoa = Pessoa(nome="Maria da Silva", data_nascimento=date(1990, 1, 1), data_cadastro=date.today())

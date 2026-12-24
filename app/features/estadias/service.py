@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, time
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import datas
 from app.features.estadias.models import (
     Estadia,
     EstadiaAcompanhante,
@@ -163,7 +164,25 @@ def buscar(db: Session, estadia_id: int) -> Estadia | None:
     return db.get(Estadia, estadia_id)
 
 
+def _conferir_acompanhante(dados: EstadiaAcompanhanteCreate, entrada_paciente: datetime) -> None:
+    # Numa estadia antiga ainda aberta, vale desde a entrada do paciente.
+    datas.entre(
+        "entrada do acompanhante",
+        dados.data_entrada,
+        min(datas.um_ano_antes(), datas.minuto(entrada_paciente).date()),
+        datas.hoje(),
+    )
+    if dados.data_saida:
+        datas.conferir_saida(dados.data_saida, dados.data_entrada)
+
+
 def criar(db: Session, dados: EstadiaCreate, id_usuario: int) -> Estadia:
+    datas.conferir_passada("entrada", dados.data_entrada)
+    if dados.data_saida:
+        datas.conferir_saida(dados.data_saida, dados.data_entrada)
+    for acompanhante in dados.acompanhantes:
+        _conferir_acompanhante(acompanhante, dados.data_entrada)
+
     campos_estadia = dados.model_dump(exclude={"acompanhantes"})
     estadia = Estadia(**campos_estadia)
     db.add(estadia)
@@ -187,6 +206,11 @@ def criar(db: Session, dados: EstadiaCreate, id_usuario: int) -> Estadia:
 
 
 def atualizar(db: Session, estadia: Estadia, dados: EstadiaUpdate, id_usuario: int) -> Estadia:
+    datas.conferir_passada("entrada", dados.data_entrada, estadia.data_entrada, estadia.data_saida)
+    if dados.data_saida and datas.mudou(dados.data_saida, estadia.data_saida):
+        datas.conferir_saida(dados.data_saida, dados.data_entrada)
+    elif dados.data_saida and datas.mudou(dados.data_entrada, estadia.data_entrada):
+        datas.conferir_ordem(dados.data_saida, dados.data_entrada)
     descricao = _descricao_alteracao(db, estadia, dados)
     for campo, valor in dados.model_dump().items():
         setattr(estadia, campo, valor)
@@ -205,6 +229,20 @@ def encerrar(
     tempo_estadia_unidade: UnidadeTempoEstadia | None = None,
     id_usuario: int | None = None,
 ) -> Estadia:
+    acompanhantes_presentes = db.scalars(
+        select(EstadiaAcompanhante).where(
+            EstadiaAcompanhante.id_estadia == estadia.id,
+            EstadiaAcompanhante.data_saida.is_(None),
+        )
+    ).all()
+    if data_saida:
+        datas.conferir_saida(data_saida, estadia.data_entrada)
+        saida = datas.minuto(data_saida)
+        if any(datas.minuto(a.data_entrada) > saida for a in acompanhantes_presentes):
+            raise datas.DataForaDoLimite(
+                "Um acompanhante entrou depois dessa saída. "
+                "Confira a data ou registre antes a saída do acompanhante"
+            )
     estadia.situacao = SituacaoEstadia.FINALIZADA
     estadia.data_saida = data_saida or datetime.now(UTC).replace(tzinfo=None)
     estadia.ativo = False
@@ -221,12 +259,7 @@ def encerrar(
     # finalizada) — usa a mesma data_saida da estadia, inclusive os que
     # ocupam leito (ver EstadiaAcompanhante.ocupa_leito), pra liberar o
     # leito no painel de ocupação.
-    for acompanhante in db.scalars(
-        select(EstadiaAcompanhante).where(
-            EstadiaAcompanhante.id_estadia == estadia.id,
-            EstadiaAcompanhante.data_saida.is_(None),
-        )
-    ):
+    for acompanhante in acompanhantes_presentes:
         acompanhante.data_saida = estadia.data_saida
 
     db.commit()
@@ -254,6 +287,8 @@ def buscar_acompanhante(db: Session, estadia_id: int, acompanhante_id: int) -> E
 def encerrar_acompanhante(
     db: Session, acompanhante: EstadiaAcompanhante, data_saida: datetime | None = None
 ) -> EstadiaAcompanhante:
+    if data_saida:
+        datas.conferir_saida(data_saida, acompanhante.data_entrada)
     # Saída só do acompanhante (ex.: libera o leito que ele ocupa no painel
     # da tela Início) — a estadia do paciente segue em acompanhamento.
     acompanhante.data_saida = data_saida or datetime.now(UTC).replace(tzinfo=None)
@@ -270,6 +305,8 @@ def listar_acompanhantes(db: Session, estadia_id: int) -> list[EstadiaAcompanhan
 def adicionar_acompanhante(
     db: Session, estadia_id: int, dados: EstadiaAcompanhanteCreate
 ) -> EstadiaAcompanhante:
+    estadia = db.get(Estadia, estadia_id)
+    _conferir_acompanhante(dados, estadia.data_entrada)
     acompanhante = EstadiaAcompanhante(id_estadia=estadia_id, **dados.model_dump())
     db.add(acompanhante)
     db.commit()

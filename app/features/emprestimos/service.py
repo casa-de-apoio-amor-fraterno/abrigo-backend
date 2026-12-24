@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.core import datas
 from app.features.emprestimos.models import (
     Emprestimo,
     EmprestimoContrato,
@@ -14,6 +15,7 @@ from app.features.emprestimos.models import (
 )
 from app.features.emprestimos.schemas import (
     EmprestimoCreate,
+    EmprestimoEntrada,
     EmprestimoItemCreate,
     EmprestimoItemUpdate,
     EmprestimoUpdate,
@@ -371,8 +373,21 @@ def listar_alertas_vencimento(
     ]
 
 
+def _conferir_datas(dados: EmprestimoEntrada, atual: Emprestimo | None = None) -> None:
+    inicio, previsao = dados.data_emprestimo, dados.data_devolucao
+    inicio_atual = atual and atual.data_emprestimo
+    previsao_atual = atual and atual.data_devolucao
+    datas.conferir_passada("empréstimo", inicio, inicio_atual, previsao_atual)
+    if previsao and datas.mudou(previsao, previsao_atual):
+        de = inicio or datas.um_ano_antes(previsao_atual)
+        datas.entre("devolução prevista", previsao, de, datas.um_ano_depois())
+    elif previsao and inicio and datas.mudou(inicio, inicio_atual) and previsao < inicio:
+        raise datas.DataForaDoLimite("A devolução prevista não pode ser antes do empréstimo")
+
+
 def criar(db: Session, dados: EmprestimoCreate, id_usuario: int) -> Emprestimo:
     _validar_itens_duplicados_na_criacao(dados.itens)
+    _conferir_datas(dados)
 
     # Situação inicial do cabeçalho é sempre "Pendente" (mesmo default do
     # legado ao criar um novo registro, `btnNovoClick`) — recalculada logo
@@ -421,6 +436,7 @@ def atualizar(
     db: Session, emprestimo: Emprestimo, dados: EmprestimoUpdate, id_usuario: int
 ) -> Emprestimo:
     travar(db, emprestimo.id)
+    _conferir_datas(dados, emprestimo)
     observacao_anterior = emprestimo.observacao or ""
     assinante_anterior = _identidade_assinante(emprestimo)
 
@@ -578,6 +594,10 @@ def devolver(
     # `_sincronizar_situacao_material`) — mesma regra do legado
     # (`AtualizarSituacaoMaterial` em untDtmManutencaoEmprestimo.pas), que
     # só não libera material já baixado ("Inutilizado", baixa definitiva).
+    if data_devolucao:
+        hoje = datas.hoje()
+        de = min(emprestimo.data_emprestimo or datas.um_ano_antes(), hoje)
+        datas.entre("devolução", data_devolucao, de, hoje)
     data_efetiva = data_devolucao or date.today()
     itens = list(
         db.scalars(select(EmprestimoItem).where(EmprestimoItem.id_emprestimo == emprestimo.id)).all()
@@ -658,6 +678,11 @@ def renovar(
 
     hoje = date.today()
     base = emprestimo.data_devolucao or hoje
+    limite = datas.um_ano_depois()
+    if dias > (limite - base).days:
+        raise datas.DataForaDoLimite(
+            f"A nova devolução pode ser até {limite:%d/%m/%Y}. Renove por menos dias"
+        )
     nova_data_devolucao = base + timedelta(days=dias)
     emprestimo.data_devolucao = nova_data_devolucao
 

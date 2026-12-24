@@ -5,6 +5,7 @@ from datetime import date
 from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.datas import conferir_nascimento
 from app.features.composicao_familiar.models import ComposicaoFamiliar
 from app.features.emprestimos.models import Emprestimo, EmprestimoItem
 from app.features.materiais.models import Material
@@ -160,6 +161,7 @@ def buscar(db: Session, pessoa_id: int) -> Pessoa | None:
 
 
 def criar(db: Session, dados: PessoaCreate, token: str) -> Pessoa:
+    conferir_nascimento(dados.data_nascimento)
     campos_pessoa = dados.model_dump(
         exclude={"composicao_familiar", "contatos", "confirmar_nome_diferente"}
     )
@@ -188,6 +190,7 @@ def atualizar(db: Session, pessoa: Pessoa, dados: PessoaUpdate, token: str) -> P
     # ser salvas depois de ganhar um (POST /pessoas/{id}/contatos).
     if not pessoa.contatos:
         raise ContatoObrigatorio("Informe ao menos um contato antes de salvar.")
+    conferir_nascimento(dados.data_nascimento, pessoa.data_nascimento)
     # O hospital não está mais nesta tela (fica na estadia). O que já foi gravado
     # não pode ser apagado por ela.
     antes = (pessoa.nome, pessoa.cpf)

@@ -43,6 +43,10 @@ contato de cara (relaxado no schema novo: sem contato nenhum,
 `telefone_principal` só retorna `None`); contatos são adicionados depois,
 como sub-recurso (`POST /api/voluntarios/{id}/contatos`).
 
+## Trava no nascimento (regra nova, 2026-12-24)
+A mesma de pessoas: nem futura, nem há mais de 120 anos (`app/core/datas.py`). Só a data nova ou
+alterada é conferida.
+
 ## Status
 Mapeado e implementado (CRUD completo). Dados reais entram via ETL
 (`docs/migracao-postgres.md`), não pela migração Alembic.

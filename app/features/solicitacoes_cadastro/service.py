@@ -1,9 +1,10 @@
 import re
-from datetime import UTC, date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.datas import FUSO_LOCAL, conferir_nascimento
 from app.features.auth.dependencies import UsuarioLogado
 from app.features.pessoas import identidade
 from app.features.pessoas.models import TAMANHO_NUMERO_CONTATO, Pessoa, PessoaContato
@@ -21,9 +22,6 @@ from app.features.solicitacoes_cadastro.models import (
 )
 from app.features.solicitacoes_cadastro.schemas import SolicitacaoAprovar
 from app.shared.cpf import cpf_valido, sem_pontuacao
-
-# Horário de Brasília, fixo desde o fim do horário de verão (2019).
-FUSO_LOCAL = timezone(timedelta(hours=-3))
 
 
 class SolicitacaoJaAnalisada(Exception):
@@ -102,6 +100,7 @@ def criar(
     foto_conteudo: bytes | None,
     foto_content_type: str | None,
 ) -> SolicitacaoCadastroPaciente:
+    conferir_nascimento(data_nascimento)
     # O telefone vira o primeiro contato da pessoa na aprovação.
     telefone = (telefone or "").strip()
     if not telefone:

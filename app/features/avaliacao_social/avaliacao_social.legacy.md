@@ -51,6 +51,10 @@ retorna 403 se `Usuario.perfil` não estiver na lista). O router de
 Endpoints aninhados sob pessoa: `GET/POST /api/pessoas/{pessoa_id}
 /avaliacoes-sociais`, `PUT .../avaliacoes-sociais/{id}`.
 
+## Trava de data estranha (regra nova, 2026-12-24)
+`data_movimento` vai do último ano até hoje (`app/core/datas.py`). Só a data nova ou alterada é
+conferida, e para corrigir uma avaliação antiga o ano conta a partir da data que ela já tem.
+
 ## Status
 Mapeado e implementado (CRUD com acesso restrito). Dados reais entram via
 ETL (`docs/migracao-postgres.md`), não pela migração Alembic.

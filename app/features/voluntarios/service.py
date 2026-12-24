@@ -1,6 +1,7 @@
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.datas import conferir_nascimento
 from app.features.voluntarios.models import Voluntario, VoluntarioContato
 from app.features.voluntarios.schemas import (
     SituacaoVoluntario,
@@ -43,6 +44,7 @@ def buscar(db: Session, voluntario_id: int) -> Voluntario | None:
 
 
 def criar(db: Session, dados: VoluntarioCreate) -> Voluntario:
+    conferir_nascimento(dados.data_nascimento)
     campos_voluntario = dados.model_dump(exclude={"contatos"})
     voluntario = Voluntario(**campos_voluntario)
     db.add(voluntario)
@@ -57,6 +59,7 @@ def criar(db: Session, dados: VoluntarioCreate) -> Voluntario:
 
 
 def atualizar(db: Session, voluntario: Voluntario, dados: VoluntarioUpdate) -> Voluntario:
+    conferir_nascimento(dados.data_nascimento, voluntario.data_nascimento)
     for campo, valor in dados.model_dump().items():
         setattr(voluntario, campo, valor)
     db.commit()
