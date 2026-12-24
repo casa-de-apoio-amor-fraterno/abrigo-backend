@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from pydantic_core import PydanticCustomError
@@ -147,6 +147,8 @@ class PessoaResumoResponse(BaseModel):
     data_nascimento: date
     tem_foto: bool
     emprestimos_abertos: list[EmprestimoAbertoResponse]
+    # Só vem preenchido no filtro `conferir_cpf`.
+    problema_cpf: Literal["invalido", "repetido"] | None = None
 
 
 class PessoaResponse(PessoaBase):

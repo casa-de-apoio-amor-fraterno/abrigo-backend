@@ -236,3 +236,33 @@ def test_aprovar_solicitacao_antiga_com_cpf_invalido(api, pessoas_caaf, db_sessi
     assert r.status_code == 200
     assert _guardado(db_session, r.json()["id_pessoa"]) == (None, "Ana Teste", CPF_INVALIDO)
     assert pessoas_caaf.chamadas == []
+
+
+def test_filtro_conferir_cpf(api, db_session):
+    _antiga(db_session, "Ana Certa", OUTRO_CPF)
+    _antiga(db_session, "Bia Sem CPF", None)
+    _antiga(db_session, "Zeca Repetido", CPF)
+    _antiga(db_session, "Davi Inválido", CPF_INVALIDO)
+    repetida = _antiga(db_session, "Caio Repetido", CPF).id
+    # Ficha desativada não conta como repetida.
+    _antiga(db_session, "Eva Desativada", OUTRO_CPF, ativo=False)
+
+    def conferir(**params):
+        corpo = api.get(URL, params={"conferir_cpf": True, **params}).json()
+        return corpo["total"], [(p["nome"], p["problema_cpf"]) for p in corpo["items"]]
+
+    assert conferir() == (
+        3,
+        [
+            ("Davi Inválido", "invalido"),
+            ("Caio Repetido", "repetido"),
+            ("Zeca Repetido", "repetido"),
+        ],
+    )
+    # A busca não faz a repetida deixar de ser repetida.
+    assert conferir(busca="Zeca") == (1, [("Zeca Repetido", "repetido")])
+    assert {p["problema_cpf"] for p in api.get(URL).json()["items"]} == {None}
+
+    # Corrigido o CPF de uma, as duas saem da lista.
+    assert api.put(f"{URL}/{repetida}", json=_corpo(cpf=None)).status_code == 200
+    assert conferir() == (1, [("Davi Inválido", "invalido")])

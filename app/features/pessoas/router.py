@@ -27,6 +27,7 @@ def listar(
     cadastro_fim: date | None = None,
     com_emprestimo_aberto: bool = False,
     sem_contato: bool = False,
+    conferir_cpf: bool = False,
     skip: int = 0,
     take: int = 50,
     db: Session = Depends(get_db),
@@ -38,6 +39,7 @@ def listar(
         cadastro_fim=cadastro_fim,
         com_emprestimo_aberto=com_emprestimo_aberto,
         sem_contato=sem_contato,
+        conferir_cpf=conferir_cpf,
         skip=skip,
         take=take,
     )
