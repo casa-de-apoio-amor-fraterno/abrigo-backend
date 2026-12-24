@@ -217,8 +217,7 @@ O legado aceitava qualquer data. Agora (`app/core/datas.py`, com os mesmos limit
 
 Só a data nova ou alterada é conferida: registro antigo fora do limite continua editável. Para
 corrigir a data de um registro antigo, o ano conta a partir da data que ele já tem. O ETL não
-passa por esta trava. Na carga de 2026-09-09, de 2.575 empréstimos, 10 têm a devolução prevista
-antes do empréstimo e 45 têm prazo maior que um ano.
+passa por esta trava, e há registros antigos fora dos limites.
 
 ## Status
 Mapeado e implementado (CRUD completo + sub-recurso de itens + histórico

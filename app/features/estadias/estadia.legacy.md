@@ -93,8 +93,8 @@ O legado aceitava qualquer data. Agora (`app/core/datas.py`, com os mesmos limit
 
 Só a data nova ou alterada é conferida, sem contar os segundos, que a tela não mostra: registro
 antigo fora do limite continua editável. Para corrigir a entrada de um registro antigo, o ano
-conta a partir das datas que ele já tem. O ETL não passa por esta trava. Na carga de 2026-09-09,
-32 de 4.421 estadias têm a saída antes da entrada.
+conta a partir das datas que ele já tem. O ETL não passa por esta trava. Há
+estadias antigas com a saída antes da entrada.
 
 ## Status
 Mapeado e implementado (CRUD completo + sub-recurso de acompanhantes).
