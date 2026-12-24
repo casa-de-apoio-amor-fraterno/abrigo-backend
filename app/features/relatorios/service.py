@@ -3,7 +3,8 @@ Empréstimos) — gerados sob demanda a partir do estado atual do banco (sem
 persistência, diferente do contrato de empréstimo em
 `app/features/emprestimos/service.py`, que é assinado e congelado)."""
 
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -42,8 +43,33 @@ _ROTULO_PERIODO: dict[PeriodoRelatorio, str] = {
 }
 
 
-def _data_limite(periodo: PeriodoRelatorio) -> date:
-    return date.today() - timedelta(days=_DIAS_POR_PERIODO[periodo])
+@dataclass(frozen=True)
+class Janela:
+    """Período de um relatório. Sem `ate`, vai até o registro mais novo."""
+
+    de: date
+    ate: date | None
+    rotulo: str
+
+    @classmethod
+    def pronta(cls, periodo: PeriodoRelatorio) -> "Janela":
+        de = date.today() - timedelta(days=_DIAS_POR_PERIODO[periodo])
+        return cls(de, None, _ROTULO_PERIODO[periodo])
+
+    @classmethod
+    def entre(cls, de: date, ate: date) -> "Janela":
+        return cls(de, ate, f"{de:%d/%m/%Y} a {ate:%d/%m/%Y}")
+
+    def criterios(self, coluna) -> tuple:
+        """Para coluna de data."""
+        return (coluna >= self.de, *([coluna <= self.ate] if self.ate else []))
+
+    def criterios_com_hora(self, coluna) -> tuple:
+        """Para coluna de data e hora: inclui o último dia inteiro."""
+        inicio = datetime.combine(self.de, time.min)
+        if self.ate is None:
+            return (coluna >= inicio,)
+        return (coluna >= inicio, coluna < datetime.combine(self.ate + timedelta(days=1), time.min))
 
 
 _ROTULO_SITUACAO_ESTADIA: dict[FiltroSituacaoEstadia, str] = {
@@ -122,8 +148,8 @@ def _mascarar_cpf(cpf: str | None) -> str:
     return f"{digitos[:3]}.***.***-{digitos[9:]}"
 
 
-def gerar_pdf_pessoas(db: Session, periodo: PeriodoRelatorio) -> bytes:
-    consulta = select(Pessoa).where(Pessoa.ativo.is_(True), Pessoa.data_cadastro >= _data_limite(periodo))
+def gerar_pdf_pessoas(db: Session, janela: Janela) -> bytes:
+    consulta = select(Pessoa).where(Pessoa.ativo.is_(True), *janela.criterios(Pessoa.data_cadastro))
     pessoas = list(db.scalars(consulta.order_by(Pessoa.nome)).all())
     estados = {estado.id: estado.uf for estado in db.scalars(select(Estado))}
     municipios = {municipio.id: municipio.nome for municipio in db.scalars(select(Municipio))}
@@ -142,7 +168,7 @@ def gerar_pdf_pessoas(db: Session, periodo: PeriodoRelatorio) -> bytes:
     ]
 
     pdf = DocumentoPDF(rodape=_RODAPE, orientation="L")
-    pdf.titulo_documento(f"RELATÓRIO DE PESSOAS - Cadastros em: {_ROTULO_PERIODO[periodo]}\n{_gerado_em()}")
+    pdf.titulo_documento(f"RELATÓRIO DE PESSOAS - Cadastros em: {janela.rotulo}\n{_gerado_em()}")
     pdf.tabela_relatorio(
         ["Nome", "CPF", "Profissão", "Telefone", "UF", "Município", "Observação"],
         linhas,
@@ -153,10 +179,11 @@ def gerar_pdf_pessoas(db: Session, periodo: PeriodoRelatorio) -> bytes:
 
 
 def gerar_pdf_estadias(
-    db: Session, periodo: PeriodoRelatorio, situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS
+    db: Session, janela: Janela, situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS
 ) -> bytes:
-    limite = datetime.combine(_data_limite(periodo), datetime.min.time())
-    consulta = select(Estadia).where(Estadia.data_entrada >= limite, *_criterios_situacao_estadia(situacao))
+    consulta = select(Estadia).where(
+        *janela.criterios_com_hora(Estadia.data_entrada), *_criterios_situacao_estadia(situacao)
+    )
     estadias = list(db.scalars(consulta.order_by(Estadia.data_entrada.desc())).all())
     pessoas = {pessoa.id: pessoa for pessoa in db.scalars(select(Pessoa))}
     estados = {estado.id: estado.uf for estado in db.scalars(select(Estado))}
@@ -183,7 +210,7 @@ def gerar_pdf_estadias(
 
     pdf = DocumentoPDF(rodape=_RODAPE, orientation="L")
     pdf.titulo_documento(
-        f"RELATÓRIO DE ESTADIAS - Entradas em: {_ROTULO_PERIODO[periodo]} "
+        f"RELATÓRIO DE ESTADIAS - Entradas em: {janela.rotulo} "
         f"({_ROTULO_SITUACAO_ESTADIA[situacao]})\n{_gerado_em()}"
     )
     pdf.tabela_relatorio(
@@ -242,9 +269,8 @@ def gerar_pdf_materiais(db: Session) -> bytes:
 
 
 def gerar_pdf_emprestimos(
-    db: Session, periodo: PeriodoRelatorio, situacao: FiltroSituacaoEmprestimo = FiltroSituacaoEmprestimo.TODOS
+    db: Session, janela: Janela, situacao: FiltroSituacaoEmprestimo = FiltroSituacaoEmprestimo.TODOS
 ) -> bytes:
-    limite = _data_limite(periodo)
     emprestimos = {
         emprestimo.id: emprestimo
         for emprestimo in db.scalars(select(Emprestimo).where(Emprestimo.ativo.is_(True)))
@@ -262,8 +288,7 @@ def gerar_pdf_emprestimos(
             select(EmprestimoItem)
             .join(Emprestimo, EmprestimoItem.id_emprestimo == Emprestimo.id)
             .where(
-                Emprestimo.data_emprestimo.is_not(None),
-                Emprestimo.data_emprestimo >= limite,
+                *janela.criterios(Emprestimo.data_emprestimo),
                 *_criterios_situacao_emprestimo(situacao),
             )
             .order_by(Emprestimo.data_emprestimo.desc())
@@ -291,7 +316,7 @@ def gerar_pdf_emprestimos(
 
     pdf = DocumentoPDF(rodape=_RODAPE, orientation="L")
     pdf.titulo_documento(
-        f"RELATÓRIO DE EMPRÉSTIMOS - Emprestados em: {_ROTULO_PERIODO[periodo]} "
+        f"RELATÓRIO DE EMPRÉSTIMOS - Emprestados em: {janela.rotulo} "
         f"({_ROTULO_SITUACAO_EMPRESTIMO[situacao]})\n{_gerado_em()}"
     )
     pdf.tabela_relatorio(
@@ -409,25 +434,24 @@ def resumo_historico_material(db: Session, id_material: int) -> list[RelatorioRe
     ]
 
 
-def resumo_pessoas(db: Session, periodo: PeriodoRelatorio) -> list[RelatorioResumoItem]:
+def resumo_pessoas(db: Session, janela: Janela) -> list[RelatorioResumoItem]:
     total_geral = db.scalar(select(func.count()).select_from(Pessoa).where(Pessoa.ativo.is_(True)))
     no_periodo = db.scalar(
         select(func.count())
         .select_from(Pessoa)
-        .where(Pessoa.ativo.is_(True), Pessoa.data_cadastro >= _data_limite(periodo))
+        .where(Pessoa.ativo.is_(True), *janela.criterios(Pessoa.data_cadastro))
     )
     return [
         RelatorioResumoItem(
-            rotulo=f"Novos cadastros ({_ROTULO_PERIODO[periodo]})", valor=str(no_periodo or 0)
+            rotulo=f"Novos cadastros ({janela.rotulo})", valor=str(no_periodo or 0)
         ),
         RelatorioResumoItem(rotulo="Total de pessoas cadastradas (geral)", valor=str(total_geral or 0)),
     ]
 
 
 def resumo_estadias(
-    db: Session, periodo: PeriodoRelatorio, situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS
+    db: Session, janela: Janela, situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS
 ) -> list[RelatorioResumoItem]:
-    limite = datetime.combine(_data_limite(periodo), datetime.min.time())
     criterios_situacao = _criterios_situacao_estadia(situacao)
     total_geral = db.scalar(select(func.count()).select_from(Estadia).where(*criterios_situacao))
     em_acompanhamento = db.scalar(
@@ -436,10 +460,10 @@ def resumo_estadias(
     no_periodo = db.scalar(
         select(func.count())
         .select_from(Estadia)
-        .where(Estadia.data_entrada >= limite, *criterios_situacao)
+        .where(*janela.criterios_com_hora(Estadia.data_entrada), *criterios_situacao)
     )
     return [
-        RelatorioResumoItem(rotulo=f"Novas estadias ({_ROTULO_PERIODO[periodo]})", valor=str(no_periodo or 0)),
+        RelatorioResumoItem(rotulo=f"Novas estadias ({janela.rotulo})", valor=str(no_periodo or 0)),
         RelatorioResumoItem(rotulo="Em acompanhamento (geral)", valor=str(em_acompanhamento or 0)),
         RelatorioResumoItem(rotulo="Total de estadias (geral)", valor=str(total_geral or 0)),
     ]
@@ -466,18 +490,16 @@ def resumo_materiais(db: Session) -> list[RelatorioResumoItem]:
 
 def resumo_emprestimos(
     db: Session,
-    periodo: PeriodoRelatorio,
+    janela: Janela,
     situacao: FiltroSituacaoEmprestimo = FiltroSituacaoEmprestimo.TODOS,
 ) -> list[RelatorioResumoItem]:
-    limite = _data_limite(periodo)
     criterios_situacao = _criterios_situacao_emprestimo(situacao)
     itens_no_periodo = db.scalar(
         select(func.count())
         .select_from(EmprestimoItem)
         .join(Emprestimo, EmprestimoItem.id_emprestimo == Emprestimo.id)
         .where(
-            Emprestimo.data_emprestimo.is_not(None),
-            Emprestimo.data_emprestimo >= limite,
+            *janela.criterios(Emprestimo.data_emprestimo),
             *criterios_situacao,
         )
     )
@@ -492,7 +514,7 @@ def resumo_emprestimos(
     )
     return [
         RelatorioResumoItem(
-            rotulo=f"Itens emprestados ({_ROTULO_PERIODO[periodo]})", valor=str(itens_no_periodo or 0)
+            rotulo=f"Itens emprestados ({janela.rotulo})", valor=str(itens_no_periodo or 0)
         ),
         RelatorioResumoItem(rotulo="Vencidos (geral)", valor=str(itens_vencidos or 0)),
         RelatorioResumoItem(rotulo="Itens emprestados no momento (geral)", valor=str(itens_em_aberto or 0)),
