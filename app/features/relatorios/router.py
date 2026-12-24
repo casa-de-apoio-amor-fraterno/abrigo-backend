@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -19,36 +20,56 @@ from app.features.relatorios.schemas import (
 router = APIRouter(dependencies=[Depends(usuario_atual)])
 
 
+def janela_do_pedido(
+    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL,
+    de: date | None = None,
+    ate: date | None = None,
+) -> service.Janela:
+    """As datas, quando informadas, valem no lugar do período pronto."""
+    if de is None and ate is None:
+        return service.Janela.pronta(periodo)
+    if de is None or ate is None:
+        raise HTTPException(status_code=422, detail="Informe as duas datas")
+    if not (2000 <= de.year <= 2100 and 2000 <= ate.year <= 2100):
+        raise HTTPException(status_code=422, detail="Confira o ano das datas")
+    if de > ate:
+        raise HTTPException(status_code=422, detail="A data inicial precisa vir antes da final")
+    return service.Janela.entre(de, ate)
+
+
+JanelaPedida = Annotated[service.Janela, Depends(janela_do_pedido)]
+
+
 @router.get("/pessoas/resumo", response_model=RelatorioResumoResponse)
 def resumo_pessoas(
-    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL, db: Session = Depends(get_db)
+    janela: JanelaPedida, db: Session = Depends(get_db)
 ) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_pessoas(db, periodo))
+    return RelatorioResumoResponse(itens=service.resumo_pessoas(db, janela))
 
 
 @router.get("/pessoas/pdf")
 def relatorio_pessoas(
-    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL, db: Session = Depends(get_db)
+    janela: JanelaPedida, db: Session = Depends(get_db)
 ) -> Response:
-    return Response(content=service.gerar_pdf_pessoas(db, periodo), media_type="application/pdf")
+    return Response(content=service.gerar_pdf_pessoas(db, janela), media_type="application/pdf")
 
 
 @router.get("/estadias/resumo", response_model=RelatorioResumoResponse)
 def resumo_estadias(
-    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL,
+    janela: JanelaPedida,
     situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS,
     db: Session = Depends(get_db),
 ) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_estadias(db, periodo, situacao))
+    return RelatorioResumoResponse(itens=service.resumo_estadias(db, janela, situacao))
 
 
 @router.get("/estadias/pdf")
 def relatorio_estadias(
-    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL,
+    janela: JanelaPedida,
     situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS,
     db: Session = Depends(get_db),
 ) -> Response:
-    return Response(content=service.gerar_pdf_estadias(db, periodo, situacao), media_type="application/pdf")
+    return Response(content=service.gerar_pdf_estadias(db, janela, situacao), media_type="application/pdf")
 
 
 @router.get("/materiais/resumo", response_model=RelatorioResumoResponse)
@@ -80,21 +101,21 @@ def relatorio_historico_material(id_material: int, db: Session = Depends(get_db)
 
 @router.get("/emprestimos/resumo", response_model=RelatorioResumoResponse)
 def resumo_emprestimos(
-    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL,
+    janela: JanelaPedida,
     situacao: FiltroSituacaoEmprestimo = FiltroSituacaoEmprestimo.TODOS,
     db: Session = Depends(get_db),
 ) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_emprestimos(db, periodo, situacao))
+    return RelatorioResumoResponse(itens=service.resumo_emprestimos(db, janela, situacao))
 
 
 @router.get("/emprestimos/pdf")
 def relatorio_emprestimos(
-    periodo: PeriodoRelatorio = PeriodoRelatorio.MENSAL,
+    janela: JanelaPedida,
     situacao: FiltroSituacaoEmprestimo = FiltroSituacaoEmprestimo.TODOS,
     db: Session = Depends(get_db),
 ) -> Response:
     return Response(
-        content=service.gerar_pdf_emprestimos(db, periodo, situacao), media_type="application/pdf"
+        content=service.gerar_pdf_emprestimos(db, janela, situacao), media_type="application/pdf"
     )
 
 
