@@ -70,6 +70,15 @@ def test_datas_incluem_o_primeiro_e_o_ultimo_dia(client, db_session, usuario):
     assert _resumo(client, usuario, "estadias", DATAS)[f"Novas estadias {periodo}"] == "2"
     assert _resumo(client, usuario, "emprestimos", DATAS)[f"Itens emprestados {periodo}"] == "2"
     for tipo in ("pessoas", "estadias", "emprestimos"):
+        grafico = client.get(
+            f"/api/relatorios/{tipo}/resumo?{DATAS}", headers=cabecalho(usuario)
+        ).json()["grafico"]
+        assert grafico["titulo"].endswith("por dia")
+        # O mês inteiro, com zero nos dias sem movimento.
+        assert len(grafico["pontos"]) == 31
+        assert grafico["pontos"][0] == {"rotulo": "01/03/2025", "valor": 1}
+        assert grafico["pontos"][1] == {"rotulo": "02/03/2025", "valor": 0}
+        assert grafico["pontos"][-1] == {"rotulo": "31/03/2025", "valor": 1}
         pdf = client.get(f"/api/relatorios/{tipo}/pdf?{DATAS}", headers=cabecalho(usuario))
         assert pdf.status_code == 200
         assert pdf.content.startswith(b"%PDF")
@@ -98,3 +107,30 @@ def test_datas_invalidas(client, usuario, parametros, mensagem):
     )
     assert resposta.status_code == 422
     assert resposta.json()["detail"] == mensagem
+
+
+def test_grafico_por_mes_e_vazio(client, db_session, usuario):
+    def grafico(parametros: str):
+        resposta = client.get(
+            f"/api/relatorios/pessoas/resumo?{parametros}", headers=cabecalho(usuario)
+        )
+        assert resposta.status_code == 200, resposta.text
+        return resposta.json()["grafico"]
+
+    assert grafico("de=2025-01-01&ate=2025-12-31") is None
+    db_session.add_all(
+        Pessoa(nome="Ana", data_nascimento=date(1990, 1, 1), data_cadastro=d)
+        for d in (date(2024, 11, 5), date(2024, 11, 20), date(2025, 1, 2))
+    )
+    db_session.commit()
+    por_mes = grafico("de=2024-11-01&ate=2025-02-28")
+    assert por_mes["titulo"] == "Novos cadastros por mês"
+    assert [(p["rotulo"], p["valor"]) for p in por_mes["pontos"]] == [
+        ("11/2024", 2),
+        ("12/2024", 0),
+        ("01/2025", 1),
+        ("02/2025", 0),
+    ]
+    # O que ainda não chegou fica de fora.
+    ultimo = grafico("de=2025-01-01&ate=2100-12-31")["pontos"][-1]["rotulo"]
+    assert ultimo == f"{date.today():%m/%Y}"

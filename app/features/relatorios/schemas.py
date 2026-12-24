@@ -37,8 +37,24 @@ class RelatorioResumoItem(BaseModel):
     valor: str
 
 
+class RelatorioGraficoPonto(BaseModel):
+    rotulo: str
+    valor: int
+
+
+class RelatorioGrafico(BaseModel):
+    """`periodo`: um ponto por dia ou mês, inclusive os sem movimento.
+    `partes`: divisão do total de hoje."""
+
+    titulo: str
+    forma: Literal["periodo", "partes"]
+    pontos: list[RelatorioGraficoPonto]
+
+
 class RelatorioResumoResponse(BaseModel):
     itens: list[RelatorioResumoItem]
+    # Nulo quando não há nada para desenhar.
+    grafico: RelatorioGrafico | None = None
 
 
 class FiltroTotais(BaseModel):
