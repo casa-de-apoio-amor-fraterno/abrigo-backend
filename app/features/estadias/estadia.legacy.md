@@ -83,6 +83,19 @@ um valor default por suposição.
 - `GET/POST /api/estadias/{id}/acompanhantes` — sub-recurso
   `EstadiaAcompanhante`.
 
+## Trava de data estranha (regra nova, 2026-12-24)
+O legado aceitava qualquer data. Agora (`app/core/datas.py`, com os mesmos limites nas telas):
+- entrada: do último ano até hoje, e nunca depois da saída;
+- saída, também a do acompanhante: da entrada até hoje;
+- entrada do acompanhante: do último ano até hoje ou, em estadia mais antiga, desde a entrada do
+  paciente;
+- a estadia não é encerrada antes da entrada de um acompanhante ainda presente.
+
+Só a data nova ou alterada é conferida, sem contar os segundos, que a tela não mostra: registro
+antigo fora do limite continua editável. Para corrigir a entrada de um registro antigo, o ano
+conta a partir das datas que ele já tem. O ETL não passa por esta trava. Há
+estadias antigas com a saída antes da entrada.
+
 ## Status
 Mapeado e implementado (CRUD completo + sub-recurso de acompanhantes).
 Dados reais entram via ETL (`docs/migracao-postgres.md`), não pela

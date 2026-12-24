@@ -209,6 +209,16 @@ Sem equivalente no legado: o sistema antigo só tinha uma pessoa por empréstimo
 dois relatórios de empréstimos têm a coluna Responsável, e o aviso de vencimento
 da tela Início mostra o nome e o telefone dele junto dos de quem usa.
 
+## Trava de data estranha (regra nova, 2026-12-24)
+O legado aceitava qualquer data. Agora (`app/core/datas.py`, com os mesmos limites nas telas):
+- empréstimo: do último ano até hoje;
+- devolução prevista: da data do empréstimo até um ano depois de hoje. A renovação tem o mesmo teto;
+- devolução: da data do empréstimo até hoje.
+
+Só a data nova ou alterada é conferida: registro antigo fora do limite continua editável. Para
+corrigir a data de um registro antigo, o ano conta a partir da data que ele já tem. O ETL não
+passa por esta trava, e há registros antigos fora dos limites.
+
 ## Status
 Mapeado e implementado (CRUD completo + sub-recurso de itens + histórico
 de auditoria + contrato assinado). Dados reais (exceto histórico e

@@ -1,5 +1,7 @@
 from datetime import date
 
+import pytest
+
 from app.features.emprestimos.models import Emprestimo
 from app.features.materiais.models import Material
 from app.features.materiais_locais.models import MaterialLocal
@@ -56,6 +58,7 @@ def test_criar_e_buscar_emprestimo(client, db_session):
     assert resposta.json()["ativo"] is True
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_criar_emprestimo_com_itens_aninhados(client, db_session):
     deps = _criar_dependencias(db_session)
     headers = cabecalho(deps["usuario"])
@@ -323,6 +326,7 @@ def test_rejeita_situacao_invalida_no_item(client, db_session):
     assert resposta.status_code == 422
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_atualizar_item_marcando_devolucao(client, db_session):
     # Prazo (data_emprestimo/data_devolucao) e data_devolucao_efetiva moraram
     # pro nível do empréstimo (não mais do item, ver models.py) — decisão do
@@ -367,6 +371,7 @@ def test_atualizar_item_marcando_devolucao(client, db_session):
     assert resposta.json()["data_devolucao_efetiva"] == date.today().isoformat()
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_data_devolucao_efetiva_e_limpa_se_situacao_deixa_de_ser_devolvido(client, db_session):
     deps = _criar_dependencias(db_session)
     headers = cabecalho(deps["usuario"])
@@ -573,6 +578,7 @@ def test_atualizar_sem_mudar_observacao_nao_registra_historico(client, db_sessio
     assert resposta.json()[0]["tipo"] == "Inclusão"
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_adicionar_item_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
     headers = cabecalho(deps["usuario"])
@@ -602,6 +608,7 @@ def test_adicionar_item_registra_historico(client, db_session):
     assert "situação: Pendente" in item_incluido["observacao"]
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_devolver_marca_emprestimo_itens_e_libera_material(client, db_session):
     deps = _criar_dependencias(db_session)
     headers = cabecalho(deps["usuario"])
@@ -737,6 +744,7 @@ def test_devolver_nao_reativa_material_ja_inutilizado(client, db_session):
     assert material["situacao"] == "Inutilizado"
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_devolver_ignora_itens_ja_devolvidos(client, db_session):
     # Empréstimo já totalmente devolvido: chamar /devolver de novo não deve
     # mexer em nada (idempotente) — nem tocar em `data_devolucao_efetiva`
@@ -788,6 +796,7 @@ def test_devolver_emprestimo_inexistente_retorna_404(client, usuario_assistente)
     assert resposta.status_code == 404
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_renovar_soma_dias_a_partir_da_data_devolucao_atual(client, db_session):
     deps = _criar_dependencias(db_session)
     headers = cabecalho(deps["usuario"])
@@ -982,6 +991,7 @@ def test_situacao_cabecalho_prioriza_renovado_sobre_pendente_e_devolvido(client,
     assert resposta.json()["situacao"] == "Renovado"
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_atualizar_item_registra_historico(client, db_session):
     deps = _criar_dependencias(db_session)
     headers = cabecalho(deps["usuario"])

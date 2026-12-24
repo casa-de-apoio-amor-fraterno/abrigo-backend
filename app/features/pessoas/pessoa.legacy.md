@@ -190,6 +190,11 @@ Pedidos da equipe:
   `emprestimos_abertos`: empréstimo ativo com algum item não devolvido (item
   legado sem situação conta como não devolvido).
 
+## Trava no nascimento (regra nova, 2026-12-24)
+A data de nascimento não pode ser futura nem ter mais de 120 anos (`app/core/datas.py`), também
+no cadastro feito pelo paciente. Só a data nova ou alterada é conferida. Cadastros
+antigos fora do limite continuam editáveis.
+
 ## Status:
 - Mapeado com campos reais. Endpoint de consulta (`GET /api/pessoas`) com
   busca por nome/CPF implementado. Cadastro/edição implementados no backend;

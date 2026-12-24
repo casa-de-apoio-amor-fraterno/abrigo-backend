@@ -138,6 +138,7 @@ def test_mudancas_em_estadia_antiga_ficam_com_quem_entrou(client, registros, usu
     assert encerrada.json()["nome_usuario"] == ANTIGO
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_registro_novo_mostra_o_nome_do_caaf(client, registros, usuario_geral):
     headers = cabecalho(usuario_geral)
     base = {"id_pessoa": registros["pessoa"], "id_usuario": usuario_geral.id}

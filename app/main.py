@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.core.config import settings
+from app.core.datas import DataForaDoLimite
 from app.features.atividades.router import router as atividades_router
 from app.features.auth.router import router as auth_router
 from app.features.avaliacao_social.router import router as avaliacao_social_router
@@ -40,6 +41,11 @@ async def excecao_nao_tratada(request: Request, exc: Exception) -> JSONResponse:
     # tratadas pelos handlers próprios do FastAPI, mais específicos que este.
     logger.exception("Erro não tratado em %s %s", request.method, request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Erro interno do servidor"})
+
+
+@app.exception_handler(DataForaDoLimite)
+async def data_fora_do_limite(_: Request, exc: DataForaDoLimite) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
 app.add_middleware(

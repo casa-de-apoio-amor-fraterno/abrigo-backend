@@ -8,6 +8,7 @@ os.environ.update(
     SMTP_SERVIDOR="",
 )
 
+from datetime import date
 from types import SimpleNamespace
 
 import pytest
@@ -16,7 +17,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.core import rate_limit
+from app.core import datas, rate_limit
 from app.core.database import Base, get_db
 from app.features.auth import token as token_caaf
 from app.features.materiais_locais.models import MaterialLocal
@@ -33,6 +34,14 @@ def chave_caaf(monkeypatch) -> None:
         "get_signing_key_from_jwt",
         lambda _: SimpleNamespace(key=CHAVE.public_key()),
     )
+
+
+@pytest.fixture()
+def hoje_fixo(monkeypatch) -> date:
+    """Para a trava de datas aceitar as datas fixas dos testes, em qualquer ano."""
+    dia = date(2026, 12, 24)
+    monkeypatch.setattr(datas, "hoje", lambda: dia)
+    return dia
 
 
 @pytest.fixture()

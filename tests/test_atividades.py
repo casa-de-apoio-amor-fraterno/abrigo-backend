@@ -37,6 +37,7 @@ def test_exige_acesso_ao_abrigo(client):
     assert client.get("/api/atividades", headers=sem_acesso).status_code == 403
 
 
+@pytest.mark.usefixtures("hoje_fixo")
 def test_estadia_sem_nome_de_atendido(client, db_session, bia):
     pessoa = Pessoa(nome="Maria da Silva", data_nascimento=date(1990, 1, 1))
     quarto = Quarto(numero="11", leito=4)
