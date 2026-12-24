@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.features.auth.dependencies import usuario_atual
-from app.features.relatorios import service, totais
+from app.features.relatorios import graficos, service, totais
 from app.features.relatorios.schemas import (
     FiltroSituacaoEmprestimo,
     FiltroSituacaoEstadia,
@@ -41,16 +41,14 @@ JanelaPedida = Annotated[service.Janela, Depends(janela_do_pedido)]
 
 
 @router.get("/pessoas/resumo", response_model=RelatorioResumoResponse)
-def resumo_pessoas(
-    janela: JanelaPedida, db: Session = Depends(get_db)
-) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_pessoas(db, janela))
+def resumo_pessoas(janela: JanelaPedida, db: Session = Depends(get_db)) -> RelatorioResumoResponse:
+    return RelatorioResumoResponse(
+        itens=service.resumo_pessoas(db, janela), grafico=graficos.pessoas(db, janela)
+    )
 
 
 @router.get("/pessoas/pdf")
-def relatorio_pessoas(
-    janela: JanelaPedida, db: Session = Depends(get_db)
-) -> Response:
+def relatorio_pessoas(janela: JanelaPedida, db: Session = Depends(get_db)) -> Response:
     return Response(content=service.gerar_pdf_pessoas(db, janela), media_type="application/pdf")
 
 
@@ -60,7 +58,10 @@ def resumo_estadias(
     situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS,
     db: Session = Depends(get_db),
 ) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_estadias(db, janela, situacao))
+    return RelatorioResumoResponse(
+        itens=service.resumo_estadias(db, janela, situacao),
+        grafico=graficos.estadias(db, janela, situacao),
+    )
 
 
 @router.get("/estadias/pdf")
@@ -69,12 +70,16 @@ def relatorio_estadias(
     situacao: FiltroSituacaoEstadia = FiltroSituacaoEstadia.TODOS,
     db: Session = Depends(get_db),
 ) -> Response:
-    return Response(content=service.gerar_pdf_estadias(db, janela, situacao), media_type="application/pdf")
+    return Response(
+        content=service.gerar_pdf_estadias(db, janela, situacao), media_type="application/pdf"
+    )
 
 
 @router.get("/materiais/resumo", response_model=RelatorioResumoResponse)
 def resumo_materiais(db: Session = Depends(get_db)) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_materiais(db))
+    return RelatorioResumoResponse(
+        itens=service.resumo_materiais(db), grafico=graficos.materiais(db)
+    )
 
 
 @router.get("/materiais/pdf")
@@ -83,9 +88,14 @@ def relatorio_materiais(db: Session = Depends(get_db)) -> Response:
 
 
 @router.get("/historico-material/resumo", response_model=RelatorioResumoResponse)
-def resumo_historico_material(id_material: int, db: Session = Depends(get_db)) -> RelatorioResumoResponse:
+def resumo_historico_material(
+    id_material: int, db: Session = Depends(get_db)
+) -> RelatorioResumoResponse:
     try:
-        return RelatorioResumoResponse(itens=service.resumo_historico_material(db, id_material))
+        return RelatorioResumoResponse(
+            itens=service.resumo_historico_material(db, id_material),
+            grafico=graficos.historico_material(db, id_material),
+        )
     except service.MaterialNaoEncontrado as exc:
         raise HTTPException(status_code=404, detail="Material não encontrado") from exc
 
@@ -105,7 +115,10 @@ def resumo_emprestimos(
     situacao: FiltroSituacaoEmprestimo = FiltroSituacaoEmprestimo.TODOS,
     db: Session = Depends(get_db),
 ) -> RelatorioResumoResponse:
-    return RelatorioResumoResponse(itens=service.resumo_emprestimos(db, janela, situacao))
+    return RelatorioResumoResponse(
+        itens=service.resumo_emprestimos(db, janela, situacao),
+        grafico=graficos.emprestimos(db, janela, situacao),
+    )
 
 
 @router.get("/emprestimos/pdf")

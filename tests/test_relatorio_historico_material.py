@@ -53,6 +53,16 @@ def test_resumo_historico_material(client, db_session):
     assert valores["Empréstimos do item"] == "2"
     assert valores["Pessoas atendidas"] == "2"
     assert valores["Último empréstimo"] == "01/06/2025"
+    pontos = resposta.json()["grafico"]["pontos"]
+    assert pontos[0] == {"rotulo": "01/2025", "valor": 1}
+    assert sum(p["valor"] for p in pontos) == 2
+
+    materiais = client.get("/api/relatorios/materiais/resumo", headers=cabecalho(deps["usuario"]))
+    assert materiais.json()["grafico"] == {
+        "titulo": "Materiais por situação",
+        "forma": "partes",
+        "pontos": [{"rotulo": "Disponível", "valor": 1}],
+    }
 
 
 def test_pdf_historico_material(client, db_session):
