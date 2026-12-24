@@ -1,15 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.features.auth.dependencies import usuario_atual
-from app.features.relatorios import service
+from app.features.relatorios import service, totais
 from app.features.relatorios.schemas import (
     FiltroSituacaoEmprestimo,
     FiltroSituacaoEstadia,
+    FiltroTotais,
     PeriodoRelatorio,
     RelatorioResumoResponse,
+    TotaisResponse,
 )
 
 router = APIRouter(dependencies=[Depends(usuario_atual)])
@@ -92,3 +96,11 @@ def relatorio_emprestimos(
     return Response(
         content=service.gerar_pdf_emprestimos(db, periodo, situacao), media_type="application/pdf"
     )
+
+
+@router.get("/totais", response_model=TotaisResponse)
+def totais_do_periodo(
+    filtro: Annotated[FiltroTotais, Query()], db: Session = Depends(get_db)
+) -> TotaisResponse:
+    """Estadias e empréstimos do período, só em números. É o relatório do CAAF."""
+    return totais.calcular(db, filtro.de, filtro.ate)

@@ -1,6 +1,8 @@
 import enum
+from datetime import date
+from typing import Literal, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 
 class PeriodoRelatorio(str, enum.Enum):
@@ -37,3 +39,41 @@ class RelatorioResumoItem(BaseModel):
 
 class RelatorioResumoResponse(BaseModel):
     itens: list[RelatorioResumoItem]
+
+
+class FiltroTotais(BaseModel):
+    de: date
+    ate: date
+
+    @model_validator(mode="after")
+    def _periodo(self) -> Self:
+        if not (2000 <= self.de.year <= 2100 and 2000 <= self.ate.year <= 2100):
+            raise ValueError("Confira o ano das datas")
+        if self.de > self.ate:
+            raise ValueError("A data inicial precisa vir antes da final")
+        return self
+
+
+# Formato que o CAAF espera de qualquer setor. Só números: nada de nome, saúde
+# ou situação social de quem foi atendido.
+class TotaisNumero(BaseModel):
+    rotulo: str
+    tipo: Literal["numero"] = "numero"
+    valor: int
+
+
+class TotaisColuna(BaseModel):
+    rotulo: str
+    tipo: Literal["texto", "numero"]
+
+
+class TotaisTabela(BaseModel):
+    titulo: str
+    colunas: list[TotaisColuna]
+    linhas: list[list[str | int]]
+    total: list[str | int]
+
+
+class TotaisResponse(BaseModel):
+    numeros: list[TotaisNumero]
+    tabelas: list[TotaisTabela]
